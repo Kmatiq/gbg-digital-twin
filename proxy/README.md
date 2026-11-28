@@ -6,7 +6,7 @@
 
 1. Logga in på dash.cloudflare.com.
 2. Välj **Compute (Workers) → Workers & Pages → Create → Start with Hello World**. Döp den till `gbg-twin-proxy` och välj **Deploy**.
-3. Välj **Edit code**, ersätt allt med innehållet i `worker.js` och välj **Deploy**.
+3. Välj **Edit code**, ersätt allt med innehållet i `worker.js` (finns också med kopieringsknapp på https://kmatiq.github.io/gbg-digital-twin/proxy/) och välj **Deploy**.
 4. Gå till **Settings → Variables and Secrets** och lägg till fyra hemligheter av typen **Secret**:
    - `VT_ID`: klient-id från Västtrafiks utvecklarportal
    - `VT_SECRET`: hemligheten från Västtrafiks utvecklarportal
