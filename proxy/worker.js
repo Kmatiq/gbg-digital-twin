@@ -1,6 +1,6 @@
 // Small proxy for live traffic data (stage 3). Runs as a Cloudflare Worker.
-// The API keys live only as Worker secrets (VT_ID, VT_SECRET, TV_KEY) and never reach the browser or the repo.
-// Read-only: only whitelisted Västtrafik paths and Trafikverket object types are forwarded.
+// The API keys live only as Worker secrets (VT_ID, VT_SECRET, TV_KEY, MP_TOKEN) and never reach the browser or the repo.
+// Read-only: only whitelisted Västtrafik paths, Trafikverket object types and Mapillary map features are forwarded.
 
 const ORIGINS = ['https://kmatiq.github.io', 'http://localhost:5173', 'http://localhost:4173'];
 const TV_TYPES = ['TrafficFlow', 'Situation', 'TravelTimeRoute', 'WeatherMeasurepoint', 'RoadCondition', 'Camera'];
@@ -19,7 +19,7 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
     try {
       // Status: shows which secrets are set (never their values).
-      if (url.pathname === '/') return json({ ok: true, vasttrafik: !!(env.VT_ID && env.VT_SECRET), trafikverket: !!env.TV_KEY }, 200, cors);
+      if (url.pathname === '/') return json({ ok: true, vasttrafik: !!(env.VT_ID && env.VT_SECRET), trafikverket: !!env.TV_KEY, mapillary: !!env.MP_TOKEN }, 200, cors);
 
       // Västtrafik Planera Resa v4: GET /vt/v4/... -> https://ext-api.vasttrafik.se/pr/v4/...
       if (url.pathname.startsWith('/vt/') && req.method === 'GET') {
@@ -31,6 +31,22 @@ export default {
         const token = await vasttrafikToken(env);
         const r = await fetch(`https://ext-api.vasttrafik.se/pr/${path}${url.search}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
         const res = new Response(r.body, { status: r.status, headers: { 'Content-Type': r.headers.get('Content-Type') || 'application/json', 'Cache-Control': 'public, max-age=10' } });
+        if (r.ok) ctx.waitUntil(cache.put(key, res.clone()));
+        return withCors(res, cors);
+      }
+
+      // Mapillary: GET /mp/map_features?bbox=... (traffic signs detected in street-level images). Cached for 6 hours.
+      if (url.pathname === '/mp/map_features' && req.method === 'GET') {
+        const q = new URLSearchParams();
+        for (const k of ['bbox', 'fields', 'layers', 'object_values', 'limit']) if (url.searchParams.has(k)) q.set(k, url.searchParams.get(k));
+        const bb = (q.get('bbox') || '').split(',').map(Number);
+        if (bb.length !== 4 || bb.some(isNaN) || (bb[2] - bb[0]) * (bb[3] - bb[1]) > 0.01) return json({ error: 'bad bbox' }, 400, cors);
+        const cache = caches.default, key = new Request(`https://cache.local/mp?${q}`);
+        const hit = await cache.match(key);
+        if (hit) return withCors(hit, cors);
+        q.set('access_token', env.MP_TOKEN);
+        const r = await fetch(`https://graph.mapillary.com/map_features?${q}`);
+        const res = new Response(r.body, { status: r.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=21600' } });
         if (r.ok) ctx.waitUntil(cache.put(key, res.clone()));
         return withCors(res, cors);
       }
