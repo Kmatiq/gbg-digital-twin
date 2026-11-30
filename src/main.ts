@@ -6,6 +6,7 @@ import { LAYERS, ORDER, PROV_LABEL, PROV_TEXT, icon, type LayerKey, type Provena
 import { BASE, Terrain, buildGeology, buildMark, buildStreetFurniture, buildTrees, buildTunnels, buildUtilities, type SceneData } from './build';
 import { Traffic, buildStops, profileNow } from './transport';
 import { LiveFlow, JUNCTION, junctionInfo } from './live';
+import { StreetSigns } from './signs';
 import { LiveTransit, departureRows, POLL_S, type Departure } from './transit';
 import { Weather, fmtTime, fmtDay, REGION } from './weather';
 import { buildingInfo, roadInfo, utilInfo, tunnelInfo, stopInfo, SIGN, nf, type BInfo, type Info } from './info';
@@ -229,7 +230,7 @@ function refreshWeatherLabels() {
   LABELS.sort((a, b) => a.prio - b.prio);
 }
 let terrain: Terrain; let geo: ReturnType<typeof buildGeology>; let sd: SceneData; let traffic: Traffic | null = null; let live: LiveFlow | null = null;
-let transit: LiveTransit | null = null; let kpDeps: Departure[] | null = null;
+let transit: LiveTransit | null = null; let msigns: StreetSigns | null = null; let kpDeps: Departure[] | null = null;
 let highlight: THREE.Object3D | null = null;
 const marker = new THREE.Mesh(new THREE.SphereGeometry(2.2, 16, 12), new THREE.MeshBasicMaterial({ color: 0x4fd1c5, depthTest: false }));
 marker.renderOrder = 10; marker.visible = false; scene.add(marker);
@@ -283,6 +284,7 @@ function infoFor(hit: THREE.Intersection, layer: LayerKey): Info | null {
         note: 'Snödjup mäts manuellt en gång per dygn vid SMHI:s stationer. Värdet gäller platsen för stationen, inte hela området. Källa: SMHI, CC BY 4.0.' };
     }
     case 'stop': return stopCard(o.userData.items[id]);
+    case 'msign': return msigns!.info(o.userData.items[id]);
     case 'vehicle': return transit!.info(o.userData.items[id]);
     case 'flow': return live!.info(o.userData.items[id]);
     case 'junction': return junction();
@@ -414,7 +416,7 @@ canvas.addEventListener('pointerup', e => {
     const hits = ray.intersectObjects(active, true)
       .filter(h => clipPlane.distanceToPoint(h.point) >= 0 && !(h.object as THREE.Line).isLine && h.object !== highlight && h.object.visible);
     // Off-centre rays only count for small objects, not for big surfaces behind them.
-    const small = (h: THREE.Intersection) => ['util', 'sign', 'lamp', 'car', 'stop', 'tree', 'tunnel', 'flow', 'vehicle'].includes(h.object.userData.pick);
+    const small = (h: THREE.Intersection) => ['util', 'sign', 'lamp', 'car', 'stop', 'tree', 'tunnel', 'flow', 'vehicle', 'msign'].includes(h.object.userData.pick);
     for (const h of hits) {
       if ((ox || oy) && !small(h)) continue;
       let o: THREE.Object3D | null = h.object; while (o && !ORDER.includes(o.name as LayerKey)) o = o.parent;
@@ -507,6 +509,10 @@ async function load() {
   live.onUpdate = () => { if (dimmed.vagar) { dimmed.vagar = false; applyDim(G.vagar, true); dimmed.vagar = true; } if (current?.eyebrow === 'Korsning') showInfo(junction(), null, true); };
   live.refresh();
   setInterval(() => { if (!document.hidden) live!.refresh(); }, 2 * 60 * 1000);
+  // Traffic signs recognised in street-level images (Mapillary).
+  msigns = new StreetSigns(sd, terrain);
+  G.vagar.add(msigns.group);
+  msigns.load().then(() => { if (dimmed.vagar) { dimmed.vagar = false; applyDim(G.vagar, true); dimmed.vagar = true; } });
   // Västtrafik: vehicle positions (kollektiv layer) and departures at Kungsportsplatsen.
   transit = new LiveTransit(sd, terrain);
   G.kollektiv.add(transit.group);
@@ -630,4 +636,4 @@ function frame(now: number) {
 }
 requestAnimationFrame(frame);
 // Test hook: lets automated checks project scene positions to the screen.
-(window as unknown as { __twin: unknown }).__twin = { camera, G, get sd() { return sd; }, get live() { return live; }, get transit() { return transit; } };
+(window as unknown as { __twin: unknown }).__twin = { camera, controls, G, get sd() { return sd; }, get live() { return live; }, get transit() { return transit; }, get msigns() { return msigns; } };

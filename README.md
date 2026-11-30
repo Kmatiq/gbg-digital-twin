@@ -36,6 +36,7 @@ En interaktiv 3D-modell av centrala Göteborg (1,5 × 1,5 km kring Centralstatio
 - **Trafikmätningar i realtid** från Trafikverket: 26 mätstationer längs E45 och i Götatunneln visas som turkosa staplar i lagret Gator. Stapelns höjd visar fordon per timme. Data uppdateras varannan minut.
 - **Kungsportsplatsen:** en kameravy och en panel med fordon, spårvagnar och gående per timme. Panelen öppnas av sig själv när man zoomar in på korsningen. Det finns inga öppna mätningar av själva korsningen, så siffrorna är simulerade och märks så. Den närmaste verkliga mätningen visas som jämförelse.
 - **Mellanserver:** `proxy/worker.js` (Cloudflare Worker) håller API-nycklarna. Se [proxy/README.md](proxy/README.md).
+- **Vägmärken från Mapillary:** cirka 400 skyltar i lagret Gator, igenkända automatiskt i gatubilder och ritade med sin symbol, vända åt det håll de står. De märks Beräknad och visar när skylten senast sågs. De är ritade ungefär dubbelt så stora som i verkligheten för att synas.
 - **Västtrafik i realtid:** spårvagnar och bussar rör sig i lagret Kollektivtrafik (positioner var tionde sekund). Tryck på en hållplats för nästa avgångar. Vid Kungsportsplatsen visas verkliga avgångar per timme i stället för simulerade.
 
 - Acceptanskontroll: [docs/acceptans.md](docs/acceptans.md). Sju landmärken ligger inom 1 m från baskartan.
@@ -76,6 +77,7 @@ Detaljer, verifiering och bearbetning finns i [docs/datakallor.md](docs/datakall
 
 - **Trafikverket**: trafikflöden (TrafficFlow), CC0. Källa: Trafikverket.
 - **Västtrafik**: fordonspositioner och avgångar i realtid (Planera Resa v4), enligt Västtrafiks användarvillkor. Källa: Västtrafik.
+- **Mapillary**: vägmärken igenkända i gatubilder, CC BY-SA 4.0. Källa: Mapillary. Skyltsymboler: mapillary_sprite_source, MIT.
 - **SMHI**: nederbördsradar, observationer och snödjup, CC BY 4.0. Källa: SMHI.
 - **Göteborgs Stad**: baskarta och höjdmodell 2022, CC0. Källa: Göteborgs Stad, Stadsbyggnadsförvaltningen.
 - **SGU**: jordartskarta 1:25 000, jorddjupsmodell, berggrundskarta 1:50 000, CC0. Källa: Sveriges geologiska undersökning.

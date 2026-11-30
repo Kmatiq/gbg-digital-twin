@@ -1,0 +1,2 @@
+Sign symbols from mapillary_sprite_source, (c) 2015 Mapillary, MIT License.
+https://github.com/mapillary/mapillary_sprite_source

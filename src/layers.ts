@@ -56,8 +56,8 @@ export const LAYERS: Record<string, LayerDef> = {
   vagar: {
     name: 'Gator och trafikanordningar', short: 'Gator', c: '#7e93a6', prov: 'measured', off: 180,
     icon: 'M8 3L5 21M16 3l3 18M12 4v2M12 10v3M12 17v3',
-    text: 'Gatunätet med kantsten, spårvagnsspår, trafiksignaler, vägmärken och gatubelysning. De turkosa staplarna är Trafikverkets mätstationer, och höjden visar hur många fordon som passerar per timme just nu. Tryck på en gata eller en mätstation för att se mer.',
-    src: 'Gator, signaler och vägmärken: OpenStreetMap (ODbL). Kantsten, spår, plattformar och belysningsstolpar: Göteborgs Stads baskarta (CC0). Trafikflöden: Trafikverket, uppdateras varannan minut (CC0).',
+    text: 'Gatunätet med kantsten, spårvagnsspår, trafiksignaler, vägmärken och gatubelysning. Vägmärkena har känts igen automatiskt i gatubilder från Mapillary och visas med sin symbol. De turkosa staplarna är Trafikverkets mätstationer, och höjden visar hur många fordon som passerar per timme just nu. Tryck på en gata eller en mätstation för att se mer.',
+    src: 'Gator och signaler: OpenStreetMap (ODbL). Vägmärken: Mapillary, igenkända i gatubilder (CC BY-SA 4.0). Kantsten, spår, plattformar och belysningsstolpar: Göteborgs Stads baskarta (CC0). Trafikflöden: Trafikverket, uppdateras varannan minut (CC0).',
     chips: [['#4fd1c5', 'Trafikmätning'], ['#e6edf2', 'Kantsten'], ['#6ec0ff', 'Spår'], ['#3ddc97', 'Signal'], ['#d8362f', 'Stopp och väjning'], ['#ffd27a', 'Belysning']]
   },
   mark: {
