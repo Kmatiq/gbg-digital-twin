@@ -573,7 +573,7 @@ function frame(now: number) {
   if (weather && G.vader.visible) weather.update(dt);
   if (transit && G.kollektiv.visible) transit.update(dt);
   { // keep depth precision good from street level to the regional view
-    const d = camera.position.distanceTo(controls.target); const near = Math.min(60, Math.max(2, d * 0.002));
+    const d = camera.position.distanceTo(controls.target); if (msigns && G.vagar.visible) msigns.update(d); const near = Math.min(60, Math.max(2, d * 0.002));
     if (Math.abs(near - camera.near) / camera.near > 0.2) { camera.near = near; camera.updateProjectionMatrix(); }
     const fog = scene.fog as THREE.Fog; fog.near = Math.max(4200, d * 1.6); fog.far = Math.max(9000, d * 4);
   }
