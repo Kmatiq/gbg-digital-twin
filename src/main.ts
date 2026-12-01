@@ -7,6 +7,7 @@ import { BASE, Terrain, buildGeology, buildMark, buildStreetFurniture, buildTree
 import { Traffic, buildStops, profileNow } from './transport';
 import { LiveFlow, JUNCTION, junctionInfo } from './live';
 import { StreetSigns } from './signs';
+import { SOURCES, SIMULATED } from './sources';
 import { LiveTransit, departureRows, POLL_S, type Departure } from './transit';
 import { Weather, fmtTime, fmtDay, REGION } from './weather';
 import { buildingInfo, roadInfo, utilInfo, tunnelInfo, stopInfo, SIGN, nf, type BInfo, type Info } from './info';
@@ -158,6 +159,8 @@ function setSettings(open: boolean) {
   $('info').style.visibility = open ? 'hidden' : '';
 }
 $('setBtn').onclick = () => setSettings($('settings').hidden);
+$('srcBtn').onclick = () => openSources(-1);
+$('srcBtn2').onclick = () => openSources(-1);
 $('setClose').onclick = () => setSettings(false);
 
 /* ---------- Camera presets ---------- */
@@ -331,7 +334,7 @@ function infoFor(hit: THREE.Intersection, layer: LayerKey): Info | null {
 }
 
 // Info card: shows what the user tapped, otherwise the focused layer, otherwise an introduction.
-let current: Info | null = null; let currentLayer: LayerKey | null = null; let infoMin = window.matchMedia('(max-width:760px)').matches;
+let current: Info | null = null; let currentLayer: LayerKey | null = null; let srcView: number | null = null; /* -1: list of sources */ let infoMin = window.matchMedia('(max-width:760px)').matches;
 const row = (r: Info['rows'][number]) => `<dt>${r[0]}</dt><dd>${r[1]}</dd>${r[2] ? `<i class="dot ${r[2]}" title="${PROV_LABEL[r[2] as Provenance]}: ${PROV_TEXT[r[2] as Provenance]}"></i>` : '<i></i>'}`;
 const provTag = (p: Provenance) => `<span class="prov ${p}">${PROV_LABEL[p]}</span>`;
 function renderInfo() {
@@ -343,7 +346,8 @@ function renderInfo() {
     `<button type="button" class="ib collapse" data-act="min" aria-label="${infoMin ? 'Visa kortet' : 'Minimera kortet'}">${ICON_MIN}</button>` +
     (close ? `<button type="button" class="ib" data-act="${close}" aria-label="Stäng">${ICON_X}</button>` : '') + `</div></div>` +
     `<div class="ttl"><h3>${title}</h3>${sub ? `<div class="sub">${sub}</div>` : ''}${prov ? `<div class="pt">${provTag(prov)}</div>` : ''}</div>`;
-  if (current) {
+  if (srcView !== null) html = sourcesHtml(head);
+  else if (current) {
     const i = current;
     html = head(i.eyebrow ?? (currentLayer ? LAYERS[currentLayer].name : 'Uppgifter'), i.title, i.sub, i.prov, 'close') +
       `<div class="body"><dl>${i.rows.map(row).join('')}</dl>` +
@@ -360,7 +364,8 @@ function renderInfo() {
       `<div class="body"><p>Modellen bygger på öppna data från Göteborgs Stad, SGU och OpenStreetMap. Välj ett lager för att framhäva det, eller tryck på en byggnad, gata eller hållplats för att få mer information.</p>` +
       `<div class="legend"><span><i class="dot measured"></i>${PROV_LABEL.measured}: ${PROV_TEXT.measured.toLowerCase()}</span>` +
       `<span><i class="dot derived"></i>${PROV_LABEL.derived}: ${PROV_TEXT.derived.toLowerCase()}</span>` +
-      `<span><i class="dot simulated"></i>${PROV_LABEL.simulated}: ${PROV_TEXT.simulated.toLowerCase()}</span></div></div>`;
+      `<span><i class="dot simulated"></i>${PROV_LABEL.simulated}: ${PROV_TEXT.simulated.toLowerCase()}</span></div>` +
+      `<button type="button" class="more" data-src="-1">Visa alla ${SOURCES.length} datakällor</button></div>`;
   }
   el.innerHTML = html;
   el.classList.toggle('min', infoMin);
@@ -369,11 +374,40 @@ function renderInfo() {
     if (a === 'close') { clearPick(); showInfo(null); }
     if (a === 'unfocus') { state.focus = null; sync(); }
     if (a === 'min') { infoMin = !infoMin; renderInfo(); }
+    if (a === 'srcclose') { srcView = null; renderInfo(); }
   });
+  el.querySelectorAll<HTMLButtonElement>('[data-src]').forEach(b => b.onclick = () => openSources(+b.dataset.src!));
   const more = el.querySelector<HTMLButtonElement>('.more');
   if (more) more.onclick = () => { const d = el.querySelector<HTMLElement>('.det')!; d.hidden = !d.hidden; more.setAttribute('aria-expanded', String(!d.hidden)); more.textContent = d.hidden ? 'Visa detaljer' : 'Dölj detaljer'; };
   resize();
 }
+// "Datakällor": a list of all sources, then one source at a time with previous/next.
+function openSources(i: number) { srcView = i; infoMin = false; setSettings(false); setSheet(false); renderInfo(); $('info').scrollTop = 0; }
+function liveStatus(key?: string): string | null {
+  const t = key === 'weather' ? weather?.state.fetched : key === 'flow' ? live?.fetched : key === 'transit' ? transit?.fetched : null;
+  if (key === 'signs') return msigns ? (msigns.error ? 'Kunde inte hämtas just nu' : `${msigns.signs.length} vägmärken inlästa`) : null;
+  return t ? `kl. ${fmtTime(t)}` : null;
+}
+function sourcesHtml(head: (e: string, t: string, s: string | undefined, p: Provenance | null, c: string) => string): string {
+  const ext = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>';
+  const a = (href: string, text: string) => `<a href="${href}" target="_blank" rel="noopener">${text} ${ext}</a>`;
+  if (srcView === -1) {
+    return head('Datakällor', 'Öppna data i modellen', `${SOURCES.length} källor från ${new Set(SOURCES.map(s => s.owner.split(',')[0])).size} utgivare. Tryck på en källa för att läsa mer.`, null, 'srcclose') +
+      '<div class="body"><ol class="srcs">' + SOURCES.map((s, i) =>
+        `<li><button type="button" data-src="${i}"><i class="dot ${s.prov}"></i><span><b>${s.name}</b><small>${s.owner}${s.live ? ' · <em>realtid</em>' : ''}</small></span><span class="chev">›</span></button></li>`).join('') + '</ol>' +
+      '<h4 class="srch">Inte öppna data, därför simulerat</h4><ul class="sims">' + SIMULATED.map(([n, t]) => `<li><i class="dot simulated"></i><span><b>${n}</b><small>${t}</small></span></li>`).join('') + '</ul></div>';
+  }
+  const i = srcView!, s = SOURCES[i], st = s.live ? liveStatus(s.status) : null;
+  const rows: [string, string][] = [['Används till', s.use], ['Visas i lager', s.layers], ['Hämtning', s.fetch], ['Licens', a(s.licence[1], s.licence[0])]];
+  if (st) rows.push(['Senast hämtad', st]);
+  return head(`Datakälla ${i + 1} av ${SOURCES.length}`, s.name, s.owner, s.prov, 'srcclose') +
+    `<div class="body"><dl class="srcdl">${rows.map(r => `<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('')}</dl>` +
+    (s.note ? `<div class="src">${s.note}</div>` : '') +
+    `<div class="srclinks">${a(s.url, 'Öppna källan')}${s.more ? a(s.more[1], s.more[0]) : ''}</div>` +
+    `<div class="srcnav"><button type="button" data-src="${(i + SOURCES.length - 1) % SOURCES.length}">‹ Föregående</button>` +
+    `<button type="button" data-src="-1">Alla källor</button><button type="button" data-src="${(i + 1) % SOURCES.length}">Nästa ›</button></div></div>`;
+}
+
 // Live weather summary for the info card.
 function weatherSummary(): string {
   if (!weather) return '';
@@ -393,7 +427,7 @@ function weatherSummary(): string {
 }
 const compass = (deg: number) => ['nord', 'nordost', 'ost', 'sydost', 'syd', 'sydväst', 'väst', 'nordväst'][Math.round(deg / 45) % 8];
 
-function showInfo(info: Info | null, layer: LayerKey | null = null, keepMin = false) { if (!info && current?.eyebrow === 'Korsning') jDismissed = true; current = info; currentLayer = layer; if (info && !keepMin) infoMin = false; renderInfo(); }
+function showInfo(info: Info | null, layer: LayerKey | null = null, keepMin = false) { if (info && !keepMin) srcView = null; if (!info && current?.eyebrow === 'Korsning') jDismissed = true; current = info; currentLayer = layer; if (info && !keepMin) infoMin = false; renderInfo(); }
 function clearPick() {
   if (highlight) { (highlight as THREE.Mesh).geometry?.dispose(); highlight.removeFromParent(); highlight = null; }
   marker.visible = false;

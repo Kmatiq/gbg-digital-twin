@@ -222,3 +222,30 @@ input[type=range]{width:100%;accent-color:var(--accent);height:28px;margin:0}
   #info .collapse{display:inline-grid}
   #info.min .body{display:none}
 }
+
+/* ---------- data sources view ---------- */
+.srcs,.sims{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.srcs button{width:100%;display:flex;align-items:center;gap:10px;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:9px 2px;min-height:44px}
+.srcs li:first-child button{border-top:0}
+.srcs button:hover{background:rgba(140,185,210,.06)}
+.srcs span,.sims span{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
+.srcs b,.sims b{font-weight:500;font-size:13px}
+.srcs small,.sims small{font-size:11.5px;color:var(--muted);line-height:1.35}
+.srcs em{font-style:normal;color:var(--accent)}
+.srcs .chev{flex:none;font-size:20px;color:var(--muted)}
+.sims li{display:flex;gap:10px;align-items:flex-start;padding:6px 2px}
+.sims .dot{margin-top:4px}
+.srch{margin:10px 0 2px;font:500 11px/1.2 var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+#info dl.srcdl{grid-template-columns:1fr}
+#info dl.srcdl dt{color:var(--muted);font-size:11.5px;margin-top:6px}
+#info dl.srcdl dd{margin:0;line-height:1.45}
+#info a{color:var(--accent);text-decoration:none;display:inline-flex;align-items:center;gap:4px}
+#info a:hover{text-decoration:underline}
+.srclinks{display:flex;flex-wrap:wrap;gap:8px 16px}
+.srclinks a{border:1px solid rgba(79,209,197,.45);border-radius:6px;padding:7px 10px;min-height:36px}
+.srcnav{display:flex;justify-content:space-between;gap:6px;border-top:1px solid var(--line);padding-top:10px}
+.srcnav button{background:none;border:1px solid var(--line);border-radius:6px;padding:7px 10px;font-size:12.5px;color:var(--text);min-height:38px}
+.srcnav button:nth-child(2){color:var(--muted)}
+.src-row{display:flex;justify-content:space-between;align-items:center;background:none;border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-height:44px;font-size:13px}
+.src-row span{color:var(--muted);font-size:18px}
+@media (max-width:760px){ .src-btn{display:none} }

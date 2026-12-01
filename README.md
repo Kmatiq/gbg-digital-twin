@@ -31,6 +31,10 @@ En interaktiv 3D-modell av centrala Göteborg (1,5 × 1,5 km kring Centralstatio
 - `?radar=2611160600` visar en arkiverad radarbild, till exempel för demo en torr dag. Temperatur, vind och nederbörd hämtas då från samma tidpunkt, så att regn eller snö stämmer. Bilden märks som arkiverad.
 - Regn ritas som fallande streck som lutar med vinden, snö som mjuka flingor.
 
+## Datakällor i appen
+
+Knappen **Datakällor** (på telefon under **Visning**) visar alla öppna datakällor. Tryck på en källa för att se vad den används till, licens och hämtning, och bläddra vidare med Föregående och Nästa. Listan finns i `src/sources.ts`.
+
 ## Etapp 3, trafik
 
 - **Trafikmätningar i realtid** från Trafikverket: 26 mätstationer längs E45 och i Götatunneln visas som turkosa staplar i lagret Gator. Stapelns höjd visar fordon per timme. Data uppdateras varannan minut.
