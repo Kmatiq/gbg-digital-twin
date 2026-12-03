@@ -36,7 +36,7 @@ export const SOURCES: Source[] = [
   {
     name: 'OpenStreetMap', owner: 'OpenStreetMaps bidragsgivare', prov: 'measured', live: false,
     use: 'Husens utbredning, namn, adresser och byggår. Gatunät med namn, hastighet och körriktning. Hållplatser och linjer, parker och torg, trafiksignaler, tunnlarnas sträckning och namnen i modellen.',
-    layers: 'Byggnader, Gator, Kollektivtrafik, Mark och vatten, Tunnlar, Biltrafik (gatunätet)', fetch: 'Hämtad 25 november 2026 och förbearbetad. Kartan uppdateras löpande av frivilliga.',
+    layers: 'Byggnader, Gator, Kollektivtrafik, Mark och vatten, Tunnlar, Bilar och gående (gatunätet, parkens gångar)', fetch: 'Hämtad 25 november 2026 och förbearbetad. Kartan uppdateras löpande av frivilliga.',
     licence: ['ODbL, ange "© OpenStreetMaps bidragsgivare"', 'https://opendatacommons.org/licenses/odbl/'], url: 'https://www.openstreetmap.org/copyright'
   },
   {
@@ -108,5 +108,6 @@ export const SIMULATED: [string, string][] = [
   ['Ledningar', 'VA, fjärrvärme, el och fiber. Läge och djup är inte öppna data, så de är simulerade längs gatorna.'],
   ['Tunnlarnas djup', 'Sträckningen är verklig (OpenStreetMap), djupet är uppskattat.'],
   ['Biltrafik', 'Bilarna och trafikmängderna på stadens gator följer en typisk dygnsprofil.'],
-  ['Kungsportsplatsen', 'Fordon och gående genom korsningen. Spårvagnar och bussar är verkliga avgångar.']
+  ['Kungsportsplatsen', 'Fordon och gående genom korsningen. Spårvagnar och bussar är verkliga avgångar.'],
+  ['Trädgårdsföreningen', 'Antalet besökare, från tid på dygnet, årstid och SMHI:s verkliga väder.']
 ];

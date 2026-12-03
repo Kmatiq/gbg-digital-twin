@@ -4,13 +4,14 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { LAYERS, ORDER, PROV_LABEL, PROV_TEXT, icon, type LayerKey, type Provenance } from './layers';
 import { BASE, Terrain, buildGeology, buildMark, buildStreetFurniture, buildTrees, buildTunnels, buildUtilities, type SceneData } from './build';
-import { Traffic, Pedestrians, buildStops, profileNow } from './transport';
+import { Traffic, Pedestrians, buildStops, profileNow, SIGNAL_PLAN } from './transport';
 import { LiveFlow, JUNCTION, junctionInfo, pedsPerHour, barHeight } from './live';
 import { StreetSigns } from './signs';
 import { SOURCES, SIMULATED } from './sources';
 import { LiveTransit, departureRows, POLL_S, clock, type Departure } from './transit';
 import { TOUR, type TourCam } from './tour';
 import { clock as modelTime, sunPosition, hhmmOf } from './clock';
+import { visitors, parkInfo, type ParkData } from './park';
 import { Weather, fmtTime, fmtDay, REGION } from './weather';
 import { buildingInfo, roadInfo, utilInfo, tunnelInfo, stopInfo, SIGN, nf, type BInfo, type Info, type Row } from './info';
 
@@ -283,7 +284,7 @@ function tourCam(c: TourCam, ex: number) {
   if (c === 'low') return fitView([1250, 620, 1650], ex, TOUR[tourStep ?? 0].id === 'sim' ? 0.72 : 1);
   if (c === 'cut') return fitView([800, 470, 1900], ex, 0.8);
   if (c === 'live') { const t = [JUNCTION.x + 60, 5, JUNCTION.z - 330]; return { p: fit([t[0] + 430, 560, t[2] + 600], t), t: new THREE.Vector3(...t) }; }
-  return camFor(c, ex);
+  return camFor(CAMS[c] ? c : 'over', ex);
 }
 let maxDepth = 0;
 function tourFacts(id: string): Row[] {
@@ -303,6 +304,8 @@ function tourFacts(id: string): Row[] {
       : [['Spårvagnar och bussar', 'Hämtas från Västtrafik …', 'measured']];
     // Phone: two open and two simulated numbers, so the card leaves room for the intersection.
     case 'kp': return junction().rows.filter(r => mq.matches ? /^(Fordon|Spårvagnsavg|Bussavg|Gående)/.test(r[0]) : !/linjer$/.test(r[0]));
+    case 'park': { if (!park) return []; const v = visitorsNow(); const o = weather?.state.obs ?? {};
+      return [['Besökare i parken', v.now ? `cirka ${nfi(v.now)}` : 'nästan inga', 'simulated'], ...(o.temp ? [['Temperatur, SMHI', `${o.temp.v.toLocaleString('sv-SE')} °C`, 'measured'] as Row] : []), ['Gångar', `${park.paths.length} delsträckor, OpenStreetMap`, 'measured']]; }
     case 'sources': return [['Öppna datakällor', String(SOURCES.length), 'measured'], ['Utgivare', String(new Set(SOURCES.map(s => s.owner.split(',')[0])).size), 'measured'], ['Simulerade delar', String(SIMULATED.length), 'simulated']];
   }
   return [];
@@ -365,14 +368,16 @@ function fitView(dir: number[], ex: number, zoom = 1, margin = 45) {
   return { p: t.clone().addScaledVector(d, hi * zoom), t };
 }
 const camFor = (k: string, ex = state.explode) => {
-  const c = CAMS[k]; if (k === 'kp') return { p: fit(c[0], c[1]), t: new THREE.Vector3(...c[1]) };
+  const c = CAMS[k]; if (k === 'kp' || k === 'tf') return { p: fit(c[0], c[1]), t: new THREE.Vector3(...c[1]) };
   return fitView([c[0][0] - c[1][0], c[0][1] - c[1][1], c[0][2] - c[1][2]], ex);
 };
 document.querySelectorAll<HTMLButtonElement>('[data-cam]').forEach(b => b.onclick = () => {
-  tween = camFor(b.dataset.cam!, b.dataset.cam === 'kp' ? 0 : state.explode);
+  const near = b.dataset.cam === 'kp' || b.dataset.cam === 'tf';
+  if (!CAMS[b.dataset.cam!]) return;
+  tween = camFor(b.dataset.cam!, near ? 0 : state.explode);
   // Street-level view: pull the layers together so streets, cars and buildings line up.
-  if (b.dataset.cam === 'kp') { const ex = $<HTMLInputElement>('explode'); ex.value = '0'; ex.dispatchEvent(new Event('input')); }
-  if (b.dataset.cam === 'kp' && sd) { if (state.focus && !['trafik', 'vagar', 'matning'].includes(state.focus)) { state.focus = null; sync(); } clearPick(); showInfo(junction(), null); }
+  if (near) { const ex = $<HTMLInputElement>('explode'); ex.value = '0'; ex.dispatchEvent(new Event('input')); }
+  if (near && sd) { if (state.focus && !['trafik', 'vagar', 'matning'].includes(state.focus)) { state.focus = null; sync(); } clearPick(); showInfo(b.dataset.cam === 'kp' ? junction() : parkCard(), null); }
   if (mq.matches) setSettings(false);
 });
 controls.addEventListener('start', () => { tween = null; document.body.classList.add('moved'); });
@@ -457,7 +462,7 @@ function refreshWeatherLabels() {
   LABELS.sort((a, b) => a.prio - b.prio);
 }
 let terrain: Terrain; let geo: ReturnType<typeof buildGeology>; let sd: SceneData; let traffic: Traffic | null = null; let live: LiveFlow | null = null;
-let peds: Pedestrians | null = null; let transit: LiveTransit | null = null; let msigns: StreetSigns | null = null; let kpDeps: Departure[] | null = null;
+let peds: Pedestrians | null = null; let park: ParkData | null = null; let parkPeds: Pedestrians | null = null; let parkC = { x: 0, z: 0 }; let transit: LiveTransit | null = null; let msigns: StreetSigns | null = null; let kpDeps: Departure[] | null = null;
 let highlight: THREE.Object3D | null = null;
 const marker = new THREE.Mesh(new THREE.SphereGeometry(2.2, 16, 12), new THREE.MeshBasicMaterial({ color: 0x4fd1c5, depthTest: false }));
 marker.renderOrder = 10; marker.visible = false; scene.add(marker);
@@ -525,6 +530,14 @@ function infoFor(hit: THREE.Intersection, layer: LayerKey, peek = false): Info |
         note: 'Snödjup mäts manuellt en gång per dygn vid SMHI:s stationer. Värdet gäller platsen för stationen, inte hela området. Källa: SMHI, CC BY 4.0.' };
     }
     case 'stop': return peek ? stopInfo(o.userData.items[id]) : stopCard(o.userData.items[id]);
+    case 'visitor': return parkCard();
+    case 'signal': {
+      const g = (o.userData.traffic as Traffic).signalInfo(id);
+      const ASP = { green: 'Grönt', yellow: 'Gult', red: 'Rött' };
+      return { title: 'Trafiksignal', sub: g.street ? `${g.street}, in mot Kungsportsplatsen` : 'Vid Kungsportsplatsen', prov: 'simulated',
+        rows: [['Visar nu', `${ASP[g.aspect]}, byter om ${g.next} s`, 'simulated'], ['Omloppstid', `${2 * (SIGNAL_PLAN.green + SIGNAL_PLAN.yellow + SIGNAL_PLAN.allRed)} s`, 'simulated'], ['Grön tid per riktning', `${SIGNAL_PLAN.green} s`, 'simulated']],
+        note: `Signalerna är simulerade, både läge och faser. OpenStreetMap har inga trafiksignaler i korsningen och signalernas faser är inte öppna data. Här visas ${g.count} signaler med ett fast tidsprogram i två riktningar, och de simulerade bilarna stannar vid rött. Med stadens signaldata skulle läge och faser kunna bli verkliga.` };
+    }
     case 'ped': return { title: 'Gående', sub: 'Vid Kungsportsplatsen', prov: 'simulated', rows: [['Gående genom korsningen', `cirka ${pedsPerHour().toLocaleString('sv-SE')} per timme`, 'simulated']],
       note: 'De gående är simulerade. Antalet följer en typisk dygnsprofil för innerstaden, eftersom det inte finns öppna räkningar av gående i korsningen. De går längs de verkliga gatorna.' };
     case 'msign': return msigns!.info(o.userData.items[id]);
@@ -603,7 +616,7 @@ function renderInfo() {
         (i.details?.length ? `<dl>${i.details.map(row).join('')}</dl>` : '') + (i.note ? `<div class="src">${i.note}</div>` : '') + '</div>' : '') + '</div>';
   } else if (tourStep !== null && sd) {
     const i = tourStep, st = TOUR[i], n = TOUR.length, facts = tourFacts(st.id);
-    html = head(`Demo ${i + 1} av ${n}`, st.title, undefined, null, 'tourEnd', st.id === 'kp' ? mixTag(facts) : null) +
+    html = head(`Demo ${i + 1} av ${n}`, st.title, undefined, null, 'tourEnd', st.id === 'kp' || st.id === 'park' ? mixTag(facts) : null) +
       `<div class="body"><p class="ttext">${st.text}</p>` + (facts.length ? `<dl>${facts.map(row).join('')}</dl>` : '') +
       (st.id === 'sources' ? `<button type="button" class="more" data-src="-1">Visa alla ${SOURCES.length} datakällor</button>` : '') +
       `<div class="tfoot"><div class="tdots" aria-hidden="true">${TOUR.map((_, k) => `<i class="${k === i ? 'on' : k < i ? 'done' : ''}"></i>`).join('')}</div>` +
@@ -686,7 +699,7 @@ function weatherSummary(): string {
 }
 const compass = (deg: number) => ['nord', 'nordost', 'ost', 'sydost', 'syd', 'sydväst', 'väst', 'nordväst'][Math.round(deg / 45) % 8];
 
-function showInfo(info: Info | null, layer: LayerKey | null = null, keepMin = false) { if (info && !keepMin) srcView = null; if (!info && current?.eyebrow === 'Korsning') jDismissed = true; current = info; currentLayer = layer; if (info && !keepMin) infoMin = false; renderInfo(); }
+function showInfo(info: Info | null, layer: LayerKey | null = null, keepMin = false) { if (info && !keepMin) srcView = null; if (!info && current?.eyebrow === 'Korsning') jDismissed = true; if (!info && current?.eyebrow === 'Park') pDismissed = true; current = info; currentLayer = layer; if (info && !keepMin) infoMin = false; renderInfo(); }
 function clearPick() {
   if (highlight) { (highlight as THREE.Mesh).geometry?.dispose(); highlight.removeFromParent(); highlight = null; }
   marker.visible = false;
@@ -696,7 +709,7 @@ const ray = new THREE.Raycaster(); const ndc = new THREE.Vector2(); let down: [n
 canvas.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
 // What is under a screen point. Only layers that are fully on (not dimmed) count. A small ring of
 // offsets makes thin objects (pipes, signs, cars) easy to hit; off-centre rays only count for small objects.
-const SMALL = ['util', 'sign', 'lamp', 'car', 'ped', 'stop', 'tree', 'tunnel', 'flow', 'vehicle', 'msign'];
+const SMALL = ['util', 'sign', 'lamp', 'car', 'ped', 'visitor', 'signal', 'stop', 'tree', 'tunnel', 'flow', 'vehicle', 'msign'];
 function pickAt(cx: number, cy: number, peek: boolean, ring = 20): { info: Info; layer: LayerKey; point: THREE.Vector3 } | null {
   const r = canvas.getBoundingClientRect();
   const active = ORDER.filter(k => mode(k) === 'on').map(k => G[k]);
@@ -759,7 +772,23 @@ canvas.addEventListener('dblclick', e => {
 });
 
 /* ---------- Kungsportsplatsen intersection ---------- */
-const junction = () => ({ ...junctionInfo(sd, traffic && mode('trafik') !== 'off' ? traffic : null, live, kpDeps, transit), eyebrow: 'Korsning' });
+// Simulated visitors in Trädgårdsföreningen, from the model time and the real weather (SMHI).
+function visitorsNow() {
+  const o = weather?.state.obs ?? {};
+  const rain = o.precip?.v ?? weather?.state.radarMmH ?? null;
+  return visitors(modelTime.hour, new Date(modelTime.ms).getMonth(), o.temp?.v ?? null, rain);
+}
+// One figure per four visitors, drawn a bit larger than life so they are visible from above.
+const visitorCount = () => Math.max(0, Math.min(240, Math.round(visitorsNow().now / 4)));
+function parkCard(): Info {
+  const o = weather?.state.obs ?? {};
+  return parkInfo(park!, visitorsNow(), modelTime.hour, modelTime.live, o.temp ? fmtTime(o.temp.t) : null);
+}
+const junction = () => {
+  const j = { ...junctionInfo(sd, traffic && mode('trafik') !== 'off' ? traffic : null, live, kpDeps, transit), eyebrow: 'Korsning' };
+  if (traffic?.arms.length && mode('trafik') !== 'off') j.rows.splice(1, 0, ['Trafiksignaler', `${traffic.arms.length} st, fast program`, 'simulated']);
+  return j;
+};
 
 // Stop card: lines from OSM at once, then real-time departures from Västtrafik when they arrive.
 function stopCard(s: SceneData['stops'][number]): Info {
@@ -782,7 +811,7 @@ function junctionRing() {
 }
 // Close to the intersection the panel with numbers opens by itself, and closes again when zooming out.
 // If the user closes it, it stays closed until the camera has left the intersection.
-let autoJ = false, jDismissed = false, jTick = 0, jRefresh = 0;
+let autoJ = false, jDismissed = false, jTick = 0, jRefresh = 0, autoP = false, pDismissed = false;
 function checkJunction(dt: number) {
   if (!sd || tourStep !== null) return;
   jTick += dt; jRefresh += dt;
@@ -790,7 +819,15 @@ function checkJunction(dt: number) {
   const t = controls.target, d = camera.position.distanceTo(t);
   const near = d < 600 && Math.hypot(t.x - JUNCTION.x, t.z - JUNCTION.z) < 220 && state.focus !== 'vader';
   const open = current?.eyebrow === 'Korsning';
-  if (!near) { if (autoJ && open) showInfo(null); autoJ = false; jDismissed = false; return; }
+  if (!near) {
+    if (autoJ && open) showInfo(null); autoJ = false; jDismissed = false;
+    // Zoomed in on Trädgårdsföreningen: the same kind of panel with the simulated visitors.
+    const nearP = !!park && d < 650 && Math.hypot(t.x - parkC.x, t.z - parkC.z) < 200 && state.focus !== 'vader';
+    const openP = current?.eyebrow === 'Park';
+    if (!nearP) { if (autoP && openP) showInfo(null); autoP = false; pDismissed = false; return; }
+    if (!current && !pDismissed) { showInfo(parkCard(), null, true); autoP = true; }
+    return;
+  }
   if (!current && !jDismissed) { showInfo(junction(), null, true); autoJ = true; jRefresh = 0; }
   else if (open && jRefresh > 5 && !$('info').querySelector('.det:not([hidden])')) { jRefresh = 0; showInfo(junction(), null, true); }
 }
@@ -806,6 +843,7 @@ async function load() {
     gltf.loadAsync(DATA + 'buildings.glb'),
     gltf.loadAsync(DATA + 'roads.glb')
   ]);
+  park = await fetch(DATA + 'park.json').then(r => r.json()).catch(() => null);
   sd = scn;
   terrain = new Terrain(tbuf, sd.terrain.n, sd.terrain.step);
   half = terrain.half;
@@ -834,9 +872,17 @@ async function load() {
   G.jord.add(geo.jord); G.berg.add(geo.berg);
   G.kollektiv.add(buildStops(sd));
   traffic = new Traffic(sd);
+  traffic.setupSignals(JUNCTION.x, JUNCTION.z, 75);
   G.trafik.add(traffic.group);
-  peds = new Pedestrians(sd, JUNCTION.x, JUNCTION.z, 230, 180, pedCount());
+  peds = new Pedestrians(Pedestrians.streetSegs(sd, JUNCTION.x, JUNCTION.z, 230), 180, pedCount());
   G.trafik.add(peds.group);
+  // Simulated visitors on the real footpaths of Trädgårdsföreningen.
+  if (park) {
+    const o = park.outline; parkC = { x: o.reduce((a, p) => a + p[0], 0) / o.length, z: o.reduce((a, p) => a + p[1], 0) / o.length };
+    CAMS.tf = [[parkC.x + 260, 270, parkC.z + 330], [parkC.x, 5, parkC.z]];
+    parkPeds = new Pedestrians(Pedestrians.pathSegs(park.paths, (x, z) => terrain.at(x, z)), 240, visitorCount(), 'visitor', [0xffc978, 0xffe0b0, 0xf0a860, 0xffd08a], 1.6);
+    G.trafik.add(parkPeds.group);
+  }
   // Live traffic measurements (Trafikverket) are their own layer, so they can be hidden without the streets.
   live = new LiveFlow(sd, terrain);
   G.matning.add(live.group); G.vagar.add(junctionRing());
@@ -856,7 +902,7 @@ async function load() {
   kp(); setInterval(kp, 60 * 1000);
   weather = new Weather(sd.origin, half);
   G.vader.add(weather.group);
-  weather.onUpdate = () => { refreshWeatherLabels(); if (dimmed.vader) { dimmed.vader = false; applyDim(G.vader, true); dimmed.vader = true; } if (state.focus === 'vader' && !current) renderInfo(); };
+  weather.onUpdate = () => { refreshWeatherLabels(); parkPeds?.setCount(visitorCount()); if (current?.eyebrow === 'Park') showInfo(parkCard(), null, true); if (dimmed.vader) { dimmed.vader = false; applyDim(G.vader, true); dimmed.vader = true; } if (state.focus === 'vader' && !current) renderInfo(); };
   weather.refresh();
   setInterval(() => { if (!document.hidden) weather!.refresh(); }, 5 * 60 * 1000);
 
@@ -941,7 +987,7 @@ function renderTime() {
 }
 let wasLive = true;
 function onTime() {
-  traffic?.setLevel(); peds?.setCount(pedCount());
+  traffic?.setLevel(); peds?.setCount(pedCount()); parkPeds?.setCount(visitorCount());
   if (transit) transit.mesh.visible = modelTime.live;
   applySun(); renderTime();
   if (traffic) $('sC').textContent = String(traffic.active);
@@ -949,6 +995,7 @@ function onTime() {
   if (wasLive !== modelTime.live) { wasLive = modelTime.live; clearPick(); sync(); }
   const now = performance.now();
   if (now - lastCard > 400 && current?.eyebrow === 'Korsning') { lastCard = now; showInfo(junction(), null, true); }
+  if (now - lastCard > 400 && current?.eyebrow === 'Park') { lastCard = now; showInfo(parkCard(), null, true); }
 }
 modelTime.onChange(onTime);
 $<HTMLInputElement>('tSlider').addEventListener('input', e => { stopDay(); modelTime.set(+(e.target as HTMLInputElement).value / 60); });
@@ -999,6 +1046,7 @@ function frame(now: number) {
   }
   if (traffic && G.trafik.visible) traffic.update(dt);
   if (peds && G.trafik.visible && camera.position.distanceTo(controls.target) < 1400) peds.update(dt);
+  if (parkPeds && G.trafik.visible && camera.position.distanceTo(controls.target) < 1400) parkPeds.update(dt);
   if (weather && G.vader.visible) weather.update(dt);
   if (transit && G.kollektiv.visible) transit.update(dt);
   timeTick(dt, now);
@@ -1069,4 +1117,4 @@ function frame(now: number) {
 }
 requestAnimationFrame(frame);
 // Test hook: lets automated checks project scene positions to the screen.
-(window as unknown as { __twin: unknown }).__twin = { camera, controls, G, get sd() { return sd; }, get live() { return live; }, get transit() { return transit; }, get msigns() { return msigns; } };
+(window as unknown as { __twin: unknown }).__twin = { camera, controls, G, get sd() { return sd; }, get live() { return live; }, get transit() { return transit; }, get msigns() { return msigns; }, get traffic() { return traffic; } };

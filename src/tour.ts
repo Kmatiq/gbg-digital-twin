@@ -2,9 +2,9 @@
 // Each step sets the camera, explode, section cut, focused layer and the open-data-only mode.
 import type { LayerKey } from './layers';
 
-export type TourCam = 'over' | 'low' | 'cut' | 'live' | 'kp';
+export type TourCam = 'over' | 'low' | 'cut' | 'live' | 'kp' | 'tf';
 export interface TourStep {
-  id: 'city' | 'layers' | 'under' | 'sim' | 'open' | 'live' | 'kp' | 'sources';
+  id: 'city' | 'layers' | 'under' | 'sim' | 'open' | 'live' | 'kp' | 'park' | 'sources';
   title: string;
   text: string;
   cam: TourCam;
@@ -41,7 +41,11 @@ export const TOUR: TourStep[] = [
   },
   {
     id: 'kp', title: 'Kungsportsplatsen', cam: 'kp', explode: 0, cut: 0, focus: null, openOnly: false,
-    text: 'Här möts verklig och simulerad data. Avgångarna är verkliga. Biltrafiken och de gående är simulerade, eftersom det inte finns öppna mätningar.'
+    text: 'Här möts verklig och simulerad data. Avgångarna är verkliga. Biltrafiken, de gående och trafiksignalerna är simulerade, eftersom det inte finns öppna mätningar.'
+  },
+  {
+    id: 'park', title: 'Trädgårdsföreningen', cam: 'tf', explode: 0, cut: 0, focus: null, openOnly: false,
+    text: 'Antalet besökare är simulerat utifrån tid på dygnet, årstid och SMHI:s verkliga väder just nu. Besökarna går på parkens verkliga gångar. Med räknare vid entréerna kunde siffran bli uppmätt.'
   },
   {
     id: 'sources', title: 'Allt har ett ursprung', cam: 'over', explode: 0.5, cut: 0, focus: null, openOnly: false,

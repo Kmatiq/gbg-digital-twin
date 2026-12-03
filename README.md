@@ -19,7 +19,9 @@ En interaktiv 3D-modell av centrala Göteborg (1,5 × 1,5 km kring Centralstatio
 - **Tryck på allt:** hus, gator, hållplatser, bilar, ledningar, tunnlar, träd, skyltar, mark, vatten, jord och berg ger ett kort infokort. Varje värde har en prick för källa, och "Visa detaljer" visar exakta siffror och källtext.
 - **Etiketter i tre zoomnivåer:** landmärken i överblick, gatunamn, torg och hållplatser på kvartersnivå, husnamn och adresser på nära håll.
 - **Kollektivtrafik:** 19 hållplatser med spårvagns- och busslinjer (OSM).
-- **Biltrafik (simulerad):** bilar kör på det verkliga gatunätet med riktning och hastighetsgräns från OSM. Antalet följer en typisk dygnsprofil.
+- **Bilar och gående (simulerat):** bilar kör på det verkliga gatunätet med riktning och hastighetsgräns från OSM. Antalet följer en typisk dygnsprofil.
+- **Trafiksignaler vid Kungsportsplatsen (simulerade):** OSM har inga signaler i korsningen och faserna är inte öppna data. Fyra signaler sitter där bilarna kör in mot korsningen, med ett fast program på 64 sekunder i två riktningar. Bilarna stannar och köar vid rött. Stolparna är orange som annat simulerat.
+- **Besökare i Trädgårdsföreningen (simulerade):** antalet räknas fram ur tid på dygnet, årstid och SMHI:s verkliga temperatur och nederbörd, med högst cirka 1 200 samtidigt en fin sommareftermiddag. Besökarna går på parkens verkliga gångar från OSM, förbearbetade med `scripts/build-park.mjs` till `public/data/park.json`. Kameraförvalet Trädgårdsföreningen och inzoomning öppnar en panel med siffrorna och deras ursprung.
 
 ## Etapp 2, väder
 
@@ -33,7 +35,7 @@ En interaktiv 3D-modell av centrala Göteborg (1,5 × 1,5 km kring Centralstatio
 
 ## Guidad demo
 
-Knappen **Visa demo** (på telefon **Demo**) spelar upp en genomgång i åtta steg, som kan pausas och bläddras: staden, lagren isärdragna, snitt under gatorna, vad som är simulerat, läget Visa endast öppna data, kollektivtrafik i realtid, Kungsportsplatsen och datakällorna. En länk som slutar på `?demo` startar demon direkt. Pilarna och Esc styr demon på datorn.
+Knappen **Visa demo** (på telefon **Demo**) spelar upp en genomgång i nio steg, som kan pausas och bläddras: staden, lagren isärdragna, snitt under gatorna, vad som är simulerat, läget Visa endast öppna data, kollektivtrafik i realtid, Kungsportsplatsen, Trädgårdsföreningen och datakällorna. En länk som slutar på `?demo` startar demon direkt. Pilarna och Esc styr demon på datorn.
 
 Allt simulerat ritas streckat i 3D-modellen, med samma streckade märkning i gränssnittet. En teckenförklaring längst ned har knappen **Dölj simulerat**. Kort som blandar öppna och simulerade uppgifter visar hur många som är av varje slag.
 

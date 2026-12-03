@@ -39,6 +39,8 @@ API-nycklarna ligger som hemligheter i en Cloudflare Worker (`proxy/worker.js`).
 | Tunnlarnas djup | Sträckningen i plan är OSM (verklig). Djupet är en schablon: 10 m för väg, 22 m för järnväg, med ramper vid mynningarna | Simulerad (hela lagret) |
 | Fyllnadslagrets tjocklek | Schematiskt 3 m | Står i lagertexten och på etiketten |
 | Kungsportsplatsen, korsningspanel | Fordon, spårvagnar och gående per timme enligt typiska dygnsprofiler. Spårvagnar: antal linjer i OSM × typisk turtäthet (6 per timme och riktning dagtid). Gående: högst 3 200 per timme. | Simulerad, med den närmaste verkliga mätningen från Trafikverket som jämförelse |
+| Trafiksignaler, Kungsportsplatsen | Läge där bilar kör in mot korsningen (OSM saknar signaler där), fast program 64 s i två riktningar. | Simulerad |
+| Besökare, Trädgårdsföreningen | Tid på dygnet, årstid och SMHI:s observerade temperatur och nederbörd. Toppvärde cirka 1 200 samtidigt (uppskattning). Gångarna kommer från OSM. | Simulerad (indata delvis mätt) |
 | Biltrafik | Bilar på OSM:s gatunät. Antal enligt en schablonmässig dygnsprofil (rusningstrafik 900 fordon/h per riktning på huvudgator, 180 på lokalgator). | Simulerad |
 | Ledningsdimensioner och djup | Schabloner per ledningstyp | Simulerad |
 | Hus utan uppmätt tak | 118 hus saknar takkonturer i baskartan och höjd i OSM, och får 6 m. De ritas mörkare grå. | Simulerad i husets infopanel |
