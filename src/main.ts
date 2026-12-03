@@ -8,9 +8,10 @@ import { Traffic, buildStops, profileNow } from './transport';
 import { LiveFlow, JUNCTION, junctionInfo } from './live';
 import { StreetSigns } from './signs';
 import { SOURCES, SIMULATED } from './sources';
-import { LiveTransit, departureRows, POLL_S, type Departure } from './transit';
+import { LiveTransit, departureRows, POLL_S, clock, type Departure } from './transit';
+import { TOUR, type TourCam } from './tour';
 import { Weather, fmtTime, fmtDay, REGION } from './weather';
-import { buildingInfo, roadInfo, utilInfo, tunnelInfo, stopInfo, SIGN, nf, type BInfo, type Info } from './info';
+import { buildingInfo, roadInfo, utilInfo, tunnelInfo, stopInfo, SIGN, nf, type BInfo, type Info, type Row } from './info';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const DATA = import.meta.env.BASE_URL + 'data/';
@@ -43,7 +44,7 @@ ORDER.forEach(k => { G[k] = new THREE.Group(); G[k].name = k; world.add(G[k]); }
 type Mode = 'on' | 'dim' | 'off';
 const state = {
   vex: 1.5, vis: {} as Record<string, boolean>, focus: null as LayerKey | null, openOnly: false, labels: true, rot: false,
-  sel: 'hus' as LayerKey, explode: 0.5, ex: 0.5
+  sel: 'hus' as LayerKey, explode: 0, ex: 0
 };
 ORDER.forEach(k => state.vis[k] = true);
 const mode = (k: LayerKey): Mode => {
@@ -121,7 +122,7 @@ function setRailOpen(open: boolean) {
   const b = $('railBtn'); b.setAttribute('aria-expanded', String(open));
   b.setAttribute('aria-label', open ? 'Dölj lagernamn' : 'Visa lagernamn');
   b.innerHTML = CHEV(open ? 'M15 6l-6 6 6 6' : 'M9 6l6 6-6 6');
-  try { localStorage.setItem('railOpen', open ? '1' : '0'); } catch { /* storage unavailable */ }
+  try { localStorage.setItem('railOpen2', open ? '1' : '0'); } catch { /* storage unavailable */ }
   resize();
 }
 function setSheet(open: boolean) {
@@ -149,7 +150,6 @@ $<HTMLInputElement>('cut').oninput = e => {
 function toggle(id: string, key: 'openOnly' | 'labels' | 'rot', fn?: () => void) {
   const b = $(id); b.onclick = () => { state[key] = !state[key]; b.setAttribute('aria-pressed', String(state[key])); b.querySelector('.sv')!.textContent = state[key] ? 'På' : 'Av'; fn?.(); };
 }
-toggle('tOpen', 'openOnly', () => { if (state.focus && LAYERS[state.focus].prov === 'simulated' && state.openOnly) state.focus = null; sync(); });
 toggle('tLbl', 'labels');
 toggle('tRot', 'rot', () => { controls.autoRotate = state.rot; });
 const mq = window.matchMedia('(max-width:760px)');
@@ -163,6 +163,102 @@ $('srcBtn').onclick = () => openSources(-1);
 $('srcBtn2').onclick = () => openSources(-1);
 $('setClose').onclick = () => setSettings(false);
 
+// Setters shared by the settings card, the legend and the guided demo.
+function setSlider(id: string, v: number) { const el = $<HTMLInputElement>(id); el.value = String(Math.round(v * 100)); el.dispatchEvent(new Event('input')); }
+const setExplode = (v: number) => setSlider('explode', v);
+const setCut = (v: number) => setSlider('cut', v);
+function setOpenOnly(v: boolean, doSync = true) {
+  state.openOnly = v;
+  const b = $('tOpen'); b.setAttribute('aria-pressed', String(v)); b.querySelector('.sv')!.textContent = v ? 'På' : 'Av';
+  const lb = $('legSim'); lb.setAttribute('aria-pressed', String(v)); lb.textContent = v ? 'Visa simulerat' : 'Dölj simulerat';
+  document.body.classList.toggle('open-only', v);
+  if (v && state.focus && LAYERS[state.focus].prov === 'simulated') state.focus = null;
+  if (doSync) sync();
+}
+$('tOpen').onclick = () => setOpenOnly(!state.openOnly);
+$('legSim').onclick = () => setOpenOnly(!state.openOnly);
+
+/* ---------- Simulated objects look different ---------- */
+// Everything simulated is drawn "dashed": diagonal screen-space stripes are cut out of pipes and
+// tunnels, and darkened on cars. The same dashed look marks simulated values in the interface.
+function markSimulated() {
+  const pr = renderer.getPixelRatio(), P = (9 * pr).toFixed(1), D = (3.5 * pr).toFixed(1);
+  ORDER.filter(k => LAYERS[k].prov === 'simulated').forEach(k => {
+    const dash = k !== 'trafik';
+    G[k].traverse(o => {
+      const mesh = o as THREE.Mesh; if (!mesh.isMesh || !mesh.material) return;
+      for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+        if (mat.userData.sim) continue; mat.userData.sim = true;
+        mat.onBeforeCompile = sh => {
+          sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
+  { float s = mod(gl_FragCoord.x - gl_FragCoord.y, ${P}); ${dash ? `if (s < ${D}) discard;` : `if (s < ${D}) gl_FragColor.rgb *= 0.45;`} }`);
+        };
+        mat.customProgramCacheKey = () => dash ? 'sim-dash' : 'sim-tint';
+        mat.needsUpdate = true;
+      }
+    });
+  });
+}
+
+/* ---------- Guided demo ---------- */
+let tourStep: number | null = null;
+function startTour() {
+  setSettings(false); setSheet(false); clearPick(); controls.autoRotate = false;
+  document.body.classList.add('touring'); goStep(0);
+}
+function goStep(i: number) {
+  tourStep = i; const st = TOUR[i];
+  current = null; srcView = null; infoMin = false; clearPick();
+  setExplode(st.explode); setCut(st.cut); setOpenOnly(st.openOnly, false);
+  if (st.focus) state.vis[st.focus] = true;
+  state.focus = st.focus;
+  sync(); // renders the card, so the free area is known before the camera is fitted
+  tween = tourCam(st.cam, st.explode);
+}
+function endTour() {
+  tourStep = null; document.body.classList.remove('touring');
+  current = null; srcView = null; state.focus = null;
+  setCut(0); setOpenOnly(false, false); setExplode(0.5); sync();
+  tween = camFor('over', 0.5);
+}
+function tourCam(c: TourCam, ex: number) {
+  if (c === 'low') return fitView([1250, 620, 1650], ex, TOUR[tourStep ?? 0].id === 'sim' ? 0.72 : 1);
+  if (c === 'cut') return fitView([800, 470, 1900], ex, 0.8);
+  if (c === 'live') { const t = [JUNCTION.x + 60, 5, JUNCTION.z - 330]; return { p: fit([t[0] + 430, 560, t[2] + 600], t), t: new THREE.Vector3(...t) }; }
+  return camFor(c, ex);
+}
+let maxDepth = 0;
+function tourFacts(id: string): Row[] {
+  const nfi = (v: number) => v.toLocaleString('sv-SE');
+  const simLayers = ORDER.filter(k => LAYERS[k].prov === 'simulated');
+  switch (id) {
+    case 'city': return [['Byggnader', nfi(sd.stats.buildings), 'measured'], ['Träd', nfi(sd.stats.trees), 'measured'], ['Hållplatser', String(sd.stops.length), 'measured']];
+    case 'layers': return [['Lager som bygger på öppna data', `${ORDER.length - simLayers.length} av ${ORDER.length}`, 'measured'], ['Simulerade lager', String(simLayers.length), 'simulated']];
+    case 'under': {
+      if (!maxDepth) for (let x = -half; x <= half; x += 30) for (let z = -half; z <= half; z += 30) maxDepth = Math.max(maxDepth, geo.depthAt(x, z));
+      return [['Djup till berg', `0–${Math.round(maxDepth)} meter`, 'measured'], ['Jordart', 'Mest lera, fyllning i ytan', 'measured'], ['Tunnlarnas djup', 'Uppskattat', 'simulated']];
+    }
+    case 'sim': return [['Ledningar', 'VA, fjärrvärme, el och fiber', 'simulated'], ['Gatorna de följer', 'OpenStreetMap', 'measured']];
+    case 'open': return [['Dolda lager', simLayers.map(k => LAYERS[k].short).join(', '), 'simulated']];
+    case 'live': return transit?.fetched
+      ? [['Spårvagnar och bussar i området', String(transit.list.length), 'measured'], ['Senast uppdaterat', `kl. ${clock(transit.fetched, true)}`, 'measured']]
+      : [['Spårvagnar och bussar', 'Hämtas från Västtrafik …', 'measured']];
+    // Phone: two open and two simulated numbers, so the card leaves room for the intersection.
+    case 'kp': return junction().rows.filter(r => mq.matches ? /^(Fordon|Spårvagnsavg|Bussavg|Gående)/.test(r[0]) : !/linjer$/.test(r[0]));
+    case 'sources': return [['Öppna datakällor', String(SOURCES.length), 'measured'], ['Utgivare', String(new Set(SOURCES.map(s => s.owner.split(',')[0])).size), 'measured'], ['Simulerade delar', String(SIMULATED.length), 'simulated']];
+  }
+  return [];
+}
+// Re-render the demo card when live numbers for the current step change.
+function tourRefresh(id: string) { if (tourStep !== null && TOUR[tourStep].id === id && !current && srcView === null) renderInfo(); }
+$('demoBtn').onclick = () => tourStep === null ? startTour() : endTour();
+window.addEventListener('keydown', e => {
+  if (tourStep === null || (e.target as HTMLElement).tagName === 'INPUT') return;
+  if (e.key === 'ArrowRight' && tourStep < TOUR.length - 1) goStep(tourStep + 1);
+  else if (e.key === 'ArrowLeft' && tourStep > 0) goStep(tourStep - 1);
+  else if (e.key === 'Escape') endTour();
+});
+
 /* ---------- Camera presets ---------- */
 const CAMS: Record<string, [number[], number[]]> = {
   over: [[1250, 1150, 1650], [0, -20, 0]],
@@ -170,21 +266,58 @@ const CAMS: Record<string, [number[], number[]]> = {
   top: [[0, 2700, 30], [0, 0, 0]],
   kp: [[JUNCTION.x + 230, 250, JUNCTION.z + 300], [JUNCTION.x, 5, JUNCTION.z]]
 };
-// Portrait screens need the camera further away to fit the square.
+// Street-level presets: portrait screens need the camera further away.
 const fit = (p: number[], t: number[]) => {
   const f = Math.max(1, 1.05 / Math.max(0.3, camera.aspect));
   return new THREE.Vector3(t[0] + (p[0] - t[0]) * f, t[1] + (p[1] - t[1]) * f, t[2] + (p[2] - t[2]) * f);
 };
 let tween: { p: THREE.Vector3; t: THREE.Vector3 } | null = null;
+
+// Free screen area between the panels, in pixels: [left, top, right, bottom].
+function freeRect(): [number, number, number, number] {
+  const w = window.innerWidth, h = window.innerHeight, info = $('info');
+  const infoOn = info.style.visibility !== 'hidden' && info.offsetHeight > 0;
+  if (mq.matches) {
+    const top = $('top').getBoundingClientRect().bottom + 6;
+    const bottom = Math.min(infoOn ? info.getBoundingClientRect().top : h, $('layBtn').getBoundingClientRect().top) - 6;
+    return [6, top, w - 6, bottom];
+  }
+  return [$('rail').getBoundingClientRect().right + 14, 70, infoOn ? info.getBoundingClientRect().left - 14 : w - 14, h - 52];
+}
+// Camera position that fits the whole block model (at a given explode) into the free area,
+// looking from direction `dir`. Binary search on the distance with a scratch camera.
+const fitCam = new THREE.PerspectiveCamera(); const fv = new THREE.Vector3();
+function fitView(dir: number[], ex: number, zoom = 1, margin = 45) {
+  const d = new THREE.Vector3(...dir).normalize();
+  const yTop = (95 + LAYERS.hus.off * ex) * state.vex, yBot = (BASE + LAYERS.berg.off * ex) * state.vex;
+  const t = new THREE.Vector3(0, (yTop + yBot) / 2, 0);
+  fitCam.copy(camera); fitCam.near = 10; fitCam.updateProjectionMatrix();
+  const [x0, y0, x1, y1] = freeRect(), w = window.innerWidth, h = window.innerHeight, m = half + margin;
+  const ok = (dist: number) => {
+    fitCam.position.copy(t).addScaledVector(d, dist); fitCam.lookAt(t); fitCam.updateMatrixWorld();
+    for (const sx of [-m, m]) for (const sz of [-m, m]) for (const y of [yTop, yBot]) {
+      fv.set(sx, y, sz).project(fitCam);
+      const px = (fv.x * 0.5 + 0.5) * w, py = (-fv.y * 0.5 + 0.5) * h;
+      if (fv.z > 1 || px < x0 || px > x1 || py < y0 || py > y1) return false;
+    }
+    return true;
+  };
+  let lo = 200, hi = 40000;
+  for (let i = 0; i < 28; i++) { const mid = (lo + hi) / 2; if (ok(mid)) hi = mid; else lo = mid; }
+  return { p: t.clone().addScaledVector(d, hi * zoom), t };
+}
+const camFor = (k: string, ex = state.explode) => {
+  const c = CAMS[k]; if (k === 'kp') return { p: fit(c[0], c[1]), t: new THREE.Vector3(...c[1]) };
+  return fitView([c[0][0] - c[1][0], c[0][1] - c[1][1], c[0][2] - c[1][2]], ex);
+};
 document.querySelectorAll<HTMLButtonElement>('[data-cam]').forEach(b => b.onclick = () => {
-  const c = CAMS[b.dataset.cam!]; tween = { p: fit(c[0], c[1]), t: new THREE.Vector3(...c[1]) };
+  tween = camFor(b.dataset.cam!, b.dataset.cam === 'kp' ? 0 : state.explode);
   // Street-level view: pull the layers together so streets, cars and buildings line up.
   if (b.dataset.cam === 'kp') { const ex = $<HTMLInputElement>('explode'); ex.value = '0'; ex.dispatchEvent(new Event('input')); }
   if (b.dataset.cam === 'kp' && sd) { if (state.focus && state.focus !== 'trafik' && state.focus !== 'vagar') { state.focus = null; sync(); } clearPick(); showInfo(junction(), null); }
   if (mq.matches) setSettings(false);
 });
 controls.addEventListener('start', () => { tween = null; });
-controls.target.set(0, -20, 0);
 
 // Keep the model centred in the free area between the panels.
 function resize() {
@@ -205,8 +338,9 @@ function resize() {
 window.addEventListener('resize', resize);
 mq.addEventListener('change', () => { setSheet(false); setRailOpen(!$('rail').classList.contains('collapsed')); });
 resize();
-{ let open = false; try { open = localStorage.getItem('railOpen') === '1'; } catch { /* storage unavailable */ } setRailOpen(open); }
-camera.position.copy(fit(CAMS.over[0], CAMS.over[1]));
+// Desktop: the layer list starts open so the layer names and their provenance are visible at once.
+{ let open = true; try { open = localStorage.getItem('railOpen2') !== '0'; } catch { /* storage unavailable */ } setRailOpen(open); }
+{ const v = camFor('over', 0.5); camera.position.copy(v.p); controls.target.copy(v.t); }
 new ResizeObserver(resize).observe($('info'));
 
 /* ---------- Labels with zoom levels ---------- */
@@ -337,22 +471,38 @@ function infoFor(hit: THREE.Intersection, layer: LayerKey): Info | null {
 let current: Info | null = null; let currentLayer: LayerKey | null = null; let srcView: number | null = null; /* -1: list of sources */ let infoMin = window.matchMedia('(max-width:760px)').matches;
 const row = (r: Info['rows'][number]) => `<dt>${r[0]}</dt><dd>${r[1]}</dd>${r[2] ? `<i class="dot ${r[2]}" title="${PROV_LABEL[r[2] as Provenance]}: ${PROV_TEXT[r[2] as Provenance]}"></i>` : '<i></i>'}`;
 const provTag = (p: Provenance) => `<span class="prov ${p}">${PROV_LABEL[p]}</span>`;
+// When a card mixes open and simulated values, say how many of each instead of one label.
+const MIX_WORD: Record<Provenance, string> = { measured: 'från öppna data', derived: 'beräknade', simulated: 'simulerade' };
+function mixTag(rows: Row[]): string | null {
+  const c: Partial<Record<Provenance, number>> = {}; let n = 0;
+  for (const r of rows) if (r[2]) { c[r[2]] = (c[r[2]] ?? 0) + 1; n++; }
+  const ks = (['measured', 'derived', 'simulated'] as Provenance[]).filter(k => c[k]);
+  return ks.length < 2 ? null : ks.map(k => `<span class="prov ${k}">${c[k]} av ${n} ${MIX_WORD[k]}</span>`).join('');
+}
 function renderInfo() {
   const el = $('info'); let html = '';
   const ICON_X = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
   const ICON_MIN = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${infoMin ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'}"/></svg>`;
-  const head = (eyebrow: string, title: string, sub: string | undefined, prov: Provenance | null, close: string) =>
+  const head = (eyebrow: string, title: string, sub: string | undefined, prov: Provenance | null, close: string, tag?: string | null) =>
     `<div class="card-head"><div class="eyebrow">${eyebrow}</div><div class="actions">` +
     `<button type="button" class="ib collapse" data-act="min" aria-label="${infoMin ? 'Visa kortet' : 'Minimera kortet'}">${ICON_MIN}</button>` +
     (close ? `<button type="button" class="ib" data-act="${close}" aria-label="Stäng">${ICON_X}</button>` : '') + `</div></div>` +
-    `<div class="ttl"><h3>${title}</h3>${sub ? `<div class="sub">${sub}</div>` : ''}${prov ? `<div class="pt">${provTag(prov)}</div>` : ''}</div>`;
+    `<div class="ttl"><h3>${title}</h3>${sub ? `<div class="sub">${sub}</div>` : ''}${tag ? `<div class="pt mix">${tag}</div>` : prov ? `<div class="pt">${provTag(prov)}</div>` : ''}</div>`;
   if (srcView !== null) html = sourcesHtml(head);
   else if (current) {
     const i = current;
-    html = head(i.eyebrow ?? (currentLayer ? LAYERS[currentLayer].name : 'Uppgifter'), i.title, i.sub, i.prov, 'close') +
+    html = head(i.eyebrow ?? (currentLayer ? LAYERS[currentLayer].name : 'Uppgifter'), i.title, i.sub, i.prov, 'close', mixTag(i.rows)) +
       `<div class="body"><dl>${i.rows.map(row).join('')}</dl>` +
       (i.details?.length || i.note ? `<button type="button" class="more" aria-expanded="false">Visa detaljer</button><div class="det" hidden>` +
         (i.details?.length ? `<dl>${i.details.map(row).join('')}</dl>` : '') + (i.note ? `<div class="src">${i.note}</div>` : '') + '</div>' : '') + '</div>';
+  } else if (tourStep !== null && sd) {
+    const i = tourStep, st = TOUR[i], n = TOUR.length, facts = tourFacts(st.id);
+    html = head(`Demo ${i + 1} av ${n}`, st.title, undefined, null, 'tourEnd', st.id === 'kp' ? mixTag(facts) : null) +
+      `<div class="body"><p class="ttext">${st.text}</p>` + (facts.length ? `<dl>${facts.map(row).join('')}</dl>` : '') +
+      (st.id === 'sources' ? `<button type="button" class="more" data-src="-1">Visa alla ${SOURCES.length} datakällor</button>` : '') +
+      `<div class="tdots" aria-hidden="true">${TOUR.map((_, k) => `<i class="${k === i ? 'on' : k < i ? 'done' : ''}"></i>`).join('')}</div>` +
+      `<div class="tnav"><button type="button" data-tour="${i - 1}"${i === 0 ? ' disabled' : ''}>‹ Föregående</button>` +
+      `<button type="button" class="next" data-tour="${i + 1 < n ? i + 1 : 'end'}">${i + 1 < n ? 'Nästa ›' : 'Avsluta demo'}</button></div></div>`;
   } else if (state.focus) {
     const L = LAYERS[state.focus];
     html = head('Lager i fokus', L.name, undefined, L.prov, 'unfocus') +
@@ -375,10 +525,12 @@ function renderInfo() {
     if (a === 'unfocus') { state.focus = null; sync(); }
     if (a === 'min') { infoMin = !infoMin; renderInfo(); }
     if (a === 'srcclose') { srcView = null; renderInfo(); }
+    if (a === 'tourEnd') endTour();
   });
+  el.querySelectorAll<HTMLButtonElement>('[data-tour]').forEach(b => b.onclick = () => b.dataset.tour === 'end' ? endTour() : goStep(+b.dataset.tour!));
   el.querySelectorAll<HTMLButtonElement>('[data-src]').forEach(b => b.onclick = () => openSources(+b.dataset.src!));
   const more = el.querySelector<HTMLButtonElement>('.more');
-  if (more) more.onclick = () => { const d = el.querySelector<HTMLElement>('.det')!; d.hidden = !d.hidden; more.setAttribute('aria-expanded', String(!d.hidden)); more.textContent = d.hidden ? 'Visa detaljer' : 'Dölj detaljer'; };
+  if (more && el.querySelector('.det')) more.onclick = () => { const d = el.querySelector<HTMLElement>('.det')!; d.hidden = !d.hidden; more.setAttribute('aria-expanded', String(!d.hidden)); more.textContent = d.hidden ? 'Visa detaljer' : 'Dölj detaljer'; };
   resize();
 }
 // "Datakällor": a list of all sources, then one source at a time with previous/next.
@@ -493,7 +645,7 @@ function junctionRing() {
 // If the user closes it, it stays closed until the camera has left the intersection.
 let autoJ = false, jDismissed = false, jTick = 0, jRefresh = 0;
 function checkJunction(dt: number) {
-  if (!sd) return;
+  if (!sd || tourStep !== null) return;
   jTick += dt; jRefresh += dt;
   if (jTick < 0.5) return; jTick = 0;
   const t = controls.target, d = camera.position.distanceTo(t);
@@ -550,9 +702,9 @@ async function load() {
   // Västtrafik: vehicle positions (kollektiv layer) and departures at Kungsportsplatsen.
   transit = new LiveTransit(sd, terrain);
   G.kollektiv.add(transit.group);
-  const poll = () => { if (!document.hidden && G.kollektiv.visible) transit!.refresh(); };
+  const poll = () => { if (!document.hidden && G.kollektiv.visible) transit!.refresh().then(() => tourRefresh('live')); };
   poll(); setInterval(poll, POLL_S * 1000);
-  const kp = () => { if (!document.hidden) transit!.departures(JUNCTION.name).then(d => { kpDeps = d; if (current?.eyebrow === 'Korsning') showInfo(junction(), null, true); }).catch(() => {}); };
+  const kp = () => { if (!document.hidden) transit!.departures(JUNCTION.name).then(d => { kpDeps = d; if (current?.eyebrow === 'Korsning') showInfo(junction(), null, true); tourRefresh('kp'); }).catch(() => {}); };
   kp(); setInterval(kp, 60 * 1000);
   weather = new Weather(sd.origin, half);
   G.vader.add(weather.group);
@@ -582,8 +734,14 @@ async function load() {
   $('foot').innerHTML = `<b>Om datan.</b> Området omfattar 1,5 × 1,5 kilometer i koordinatsystemet SWEREF 99 12 00. Av byggnaderna har ${h.baskarta} en höjd som är beräknad ur uppmätta tak, ${h.osmHeight ?? 0} har en höjd angiven i OpenStreetMap och ${h.osmLevels} har en höjd som är uppskattad ur antalet våningar. För ${h.fallback} byggnader saknas uppgift; de visas i grått. ` +
     `Biltrafiken är simulerad och motsvarar just nu ${Math.round(profileNow() * 100)} procent av trafiken under rusningstid. ` +
     `Källor: Göteborgs Stads baskarta (${sd.sources.baskarta.date}) och höjdmodell 2022, CC0. Sveriges geologiska undersökning (SGU), CC0, hämtat ${sd.sources.sgu.date}. © OpenStreetMaps bidragsgivare, ODbL, hämtat ${sd.sources.osm.date}.`;
+  markSimulated();
   sync();
+  // Fit the start view again now that the panels have their final size (the rail opens with a transition).
+  if (!tween && tourStep === null) { const v = camFor('over', 0.5); camera.position.copy(v.p); controls.target.copy(v.t); }
   $('loader').classList.add('done');
+  // Pull the layers apart once the city is on screen, so the idea of the model is visible at once.
+  setTimeout(() => { if (tourStep === null || TOUR[tourStep].explode > 0) setExplode(tourStep === null ? 0.5 : TOUR[tourStep].explode); }, 700);
+  if (new URLSearchParams(location.search).has('demo')) startTour();
 }
 sync();
 load().catch(err => { console.error(err); $('loader').textContent = 'Kunde inte ladda data: ' + err.message; });
@@ -594,7 +752,7 @@ let last = performance.now();
 function frame(now: number) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  state.ex += (state.explode - state.ex) * Math.min(1, dt * 6);
+  state.ex += (state.explode - state.ex) * Math.min(1, dt * 2.5);
   checkJunction(dt);
   ORDER.forEach(k => { G[k].position.y = LAYERS[k].off * state.ex; });
   world.scale.y += (state.vex - world.scale.y) * Math.min(1, dt * 6);
@@ -630,7 +788,8 @@ function frame(now: number) {
       const px = (v3.x * 0.5 + 0.5) * w, py = (-v3.y * 0.5 + 0.5) * h;
       if (!best || px > best[0]) best = [px, py];
     }
-    let show = !!best && grp.visible && state.ex > 0.22;
+    // Only from a low angle, where the gaps between the layers are visible; from above they cover the city.
+    let show = !!best && grp.visible && state.ex > 0.22 && controls.getPolarAngle() > 1.2;
     if (show) {
       if (!S.w) { S.el.style.display = 'flex'; S.w = S.el.offsetWidth; S.h = S.el.offsetHeight; }
       let x0 = best![0] + 14; const y0 = best![1] - S.h! / 2;
@@ -651,7 +810,7 @@ function frame(now: number) {
     const dist = camera.position.distanceTo(v3);
     const cut = clipPlane.distanceToPoint(v3) < 0;
     const focused = state.focus === L.g && L.lv <= 1;
-    let show = state.labels && grp.visible && !dimmed[L.g] && !cut && (focused || dist < LV_DIST[L.lv] * (phone ? 0.8 : 1));
+    let show = state.labels && grp.visible && !dimmed[L.g] && !cut && (L.g !== 'vader' || state.focus === 'vader') && (focused || dist < LV_DIST[L.lv] * (phone ? 0.8 : 1));
     if (show) { v3.project(camera); show = v3.z < 1 && Math.abs(v3.x) < 1.05 && Math.abs(v3.y) < 1.05 && !(phone && L.lv === 0 && L.prio >= 2 && !L.side && dist > 1500); }
     const px = (v3.x * 0.5 + 0.5) * w, py = (-v3.y * 0.5 + 0.5) * h;
     if (show) {

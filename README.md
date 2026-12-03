@@ -31,6 +31,12 @@ En interaktiv 3D-modell av centrala Göteborg (1,5 × 1,5 km kring Centralstatio
 - `?radar=2611160600` visar en arkiverad radarbild, till exempel för demo en torr dag. Temperatur, vind och nederbörd hämtas då från samma tidpunkt, så att regn eller snö stämmer. Bilden märks som arkiverad.
 - Regn ritas som fallande streck som lutar med vinden, snö som mjuka flingor.
 
+## Guidad demo
+
+Knappen **Visa demo** (på telefon **Demo**) går igenom modellen i åtta steg: staden, lagren isärdragna, snitt under gatorna, vad som är simulerat, läget Visa endast öppna data, kollektivtrafik i realtid, Kungsportsplatsen och datakällorna. En länk som slutar på `?demo` startar demon direkt. Pilarna och Esc styr demon på datorn.
+
+Allt simulerat ritas streckat i 3D-modellen, med samma streckade märkning i gränssnittet. En teckenförklaring längst ned har knappen **Dölj simulerat**. Kort som blandar öppna och simulerade uppgifter visar hur många som är av varje slag.
+
 ## Datakällor i appen
 
 Knappen **Datakällor** (på telefon under **Visning**) visar alla öppna datakällor. Tryck på en källa för att se vad den används till, licens och hämtning, och bläddra vidare med Föregående och Nästa. Listan finns i `src/sources.ts`.

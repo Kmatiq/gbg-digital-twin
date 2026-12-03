@@ -212,6 +212,8 @@ export class Weather {
 
   // Radar map is faint when the weather layer is not in focus, so it does not compete with the city.
   setEmphasis(on: boolean) {
+    // Station pins are sized for the regional view; near the city they look like stray columns.
+    this.stationGroup.visible = on;
     const m = this.radarMesh.material as THREE.MeshBasicMaterial;
     const target = on ? 0.85 : 0.35;
     if (m.userData.orig) m.userData.orig.opacity = target; else m.opacity = target;
