@@ -193,6 +193,18 @@ function setOpenOnly(v: boolean, doSync = true) {
 $('tOpen').onclick = () => setOpenOnly(!state.openOnly);
 $('legSim').onclick = () => setOpenOnly(!state.openOnly);
 
+/* ---------- Nothing sticks out of the slab ---------- */
+// Streets, pipes and tunnels in the source data continue past the edge of the area; cut them at the edge.
+function clipToSlab() {
+  const e = half + 0.5;
+  const planes = [new THREE.Plane(new THREE.Vector3(1, 0, 0), e), new THREE.Plane(new THREE.Vector3(-1, 0, 0), e),
+    new THREE.Plane(new THREE.Vector3(0, 0, 1), e), new THREE.Plane(new THREE.Vector3(0, 0, -1), e)];
+  ORDER.filter(k => k !== 'vader').forEach(k => G[k].traverse(o => {
+    const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined; if (!m) return;
+    for (const mat of Array.isArray(m) ? m : [m]) { mat.clippingPlanes = planes; }
+  }));
+}
+
 /* ---------- Simulated objects look different ---------- */
 // Simulated pipes and tunnels are drawn "dashed": diagonal screen-space stripes are cut out of them. The same dashed look marks simulated values in the interface.
 function markSimulated() {
@@ -419,6 +431,8 @@ function addLabel(l: Omit<Label, 'el' | 'prio' | 'lv'> & { prio?: number; lv?: n
 }
 const SIGNS: { k: LayerKey; x: number; y: number; z: number; el: HTMLButtonElement; w?: number; h?: number }[] = [];
 const LV_DIST = [Infinity, 1300, 520]; // max camera distance (m) at which a level is shown
+// Street names and addresses crowd the view at block level: show them only closer in.
+const KIND_DIST: Record<string, number> = { street: 850, addr: 230 };
 
 /* ---------- Picking and info card ---------- */
 let bInfo: BInfo[] = []; let rInfo: [number, string | null, string, string | null, string | null, number, number | string][] = [];
@@ -453,13 +467,26 @@ function highlightTris(mesh: THREE.Mesh, start: number, count: number) {
   mesh.parent!.add(h); return h;
 }
 
+const nsCache = new Map<string, string>();
+function nearestStreetName(x: number, z: number): string {
+  const key = Math.round(x) + ',' + Math.round(z); const hit = nsCache.get(key); if (hit !== undefined) return hit;
+  let best = '', bd = 90;
+  for (const st of sd.streets) { if (!st.n) continue; for (let i = 1; i < st.pts.length; i++) {
+    const a = st.pts[i - 1], b = st.pts[i], dx = b[0] - a[0], dz = b[2] - a[2], L = dx * dx + dz * dz;
+    const t = L ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[2]) * dz) / L)) : 0;
+    const d = Math.hypot(a[0] + t * dx - x, a[2] + t * dz - z); if (d < bd) { bd = d; best = st.n; } } }
+  nsCache.set(key, best); return best;
+}
 function infoFor(hit: THREE.Intersection, layer: LayerKey, peek = false): Info | null {
   const o = hit.object; const kind = o.userData.pick as string | undefined;
   const p = G[layer].worldToLocal(hit.point.clone()); const id = hit.instanceId ?? -1;
   if (o === bMesh && hit.faceIndex != null) {
     const b = bInfo[findIdx(bInfo, hit.faceIndex, x => x.triStart)];
     if (!peek) highlight = highlightTris(bMesh!, b.triStart, b.triCount);
-    return buildingInfo(b);
+    const bi = buildingInfo(b);
+    // Unnamed buildings without an address: name them after the nearest street instead of just "Byggnad".
+    if (!b.name && !b.addr) { const st = nearestStreetName(b.x, b.z); if (st) { bi.sub = bi.title; bi.title = `Byggnad vid ${st}`; } }
+    return bi;
   }
   if (o === rMesh && hit.faceIndex != null) {
     const r = rInfo[findIdx(rInfo, hit.faceIndex, x => x[0])];
@@ -849,6 +876,7 @@ async function load() {
     `Biltrafiken är simulerad och motsvarar just nu ${Math.round(profileNow() * 100)} procent av trafiken under rusningstid. ` +
     `Källor: Göteborgs Stads baskarta (${sd.sources.baskarta.date}) och höjdmodell 2022, CC0. Sveriges geologiska undersökning (SGU), CC0, hämtat ${sd.sources.sgu.date}. © OpenStreetMaps bidragsgivare, ODbL, hämtat ${sd.sources.osm.date}.`;
   markSimulated();
+  clipToSlab();
   sync();
   // Fit the start view again now that the panels have their final size (the rail opens with a transition).
   if (!tween && tourStep === null) { const v = camFor('over', 0.5); camera.position.copy(v.p); controls.target.copy(v.t); }
@@ -941,7 +969,7 @@ function frame(now: number) {
     const dist = camera.position.distanceTo(v3);
     const cut = clipPlane.distanceToPoint(v3) < 0;
     const focused = state.focus === L.g && L.lv <= 1;
-    let show = state.labels && grp.visible && !dimmed[L.g] && !cut && (L.g !== 'vader' || state.focus === 'vader') && (focused || dist < LV_DIST[L.lv] * (phone ? 0.8 : 1));
+    let show = state.labels && grp.visible && !dimmed[L.g] && !cut && (L.g !== 'vader' || state.focus === 'vader') && (focused || dist < (KIND_DIST[L.k] ?? LV_DIST[L.lv]) * (phone ? 0.8 : 1));
     if (show) { v3.project(camera); show = v3.z < 1 && Math.abs(v3.x) < 1.05 && Math.abs(v3.y) < 1.05 && !(phone && L.lv === 0 && L.prio >= 2 && !L.side && dist > 1500); }
     const px = (v3.x * 0.5 + 0.5) * w, py = (-v3.y * 0.5 + 0.5) * h;
     if (show) {
