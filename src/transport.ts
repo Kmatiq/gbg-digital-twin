@@ -77,7 +77,8 @@ export class Traffic {
     }
     this.mesh = new THREE.InstancedMesh(carGeometry(), new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }), Math.max(1, this.cars.length));
     this.mesh.count = this.cars.length;
-    const cols = [0xff8fd0, 0xffe7b0, 0xffffff, 0x9fe6ff, 0xff8fd0, 0xd0d6dc].map(c => new THREE.Color(c));
+    // Simulated cars are drawn in amber tones, the colour used for simulated values in the interface.
+    const cols = [0xffb454, 0xf2c48d, 0xe89a3c, 0xffd59a, 0xd98a2b, 0xf7e1bf].map(c => new THREE.Color(c));
     this.cars.forEach((_, k) => this.mesh.setColorAt(k, cols[k % cols.length]));
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
     this.mesh.frustumCulled = false;

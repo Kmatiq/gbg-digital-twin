@@ -36,7 +36,6 @@ export class LiveTransit {
 
   constructor(private sd: SceneData, private terrain: Terrain) {
     this.mesh = new THREE.InstancedMesh(transitGeometry(), new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, emissive: 0x101c26 }), 300);
-    this.mesh.castShadow = true;
     this.mesh.count = 0; this.mesh.frustumCulled = false;
     this.mesh.userData = { pick: 'vehicle', items: this.list };
     this.group.add(this.mesh);

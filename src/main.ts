@@ -19,9 +19,13 @@ const DATA = import.meta.env.BASE_URL + 'data/';
 /* ---------- Renderer, camera, controls ---------- */
 const canvas = $<HTMLCanvasElement>('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+// Sharp screens render at up to 1.5x; lowered further if the frame rate drops (see adaptQuality).
+let pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
+renderer.setPixelRatio(pixelRatio);
 renderer.setClearColor(0x07121b);
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// Buildings and trees do not move: the shadow map is only redrawn when layers move or change.
+renderer.shadowMap.autoUpdate = false;
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0x07121b, 4200, 9000);
 const camera = new THREE.PerspectiveCamera(38, 1, 5, 120000);
@@ -104,6 +108,7 @@ function setFocus(k: LayerKey) {
 function sync() {
   weather?.setEmphasis(state.focus === 'vader');
   controls.maxDistance = state.focus === 'vader' ? 45000 : 7000;
+  renderer.shadowMap.needsUpdate = true;
   ORDER.forEach(k => {
     const m = mode(k);
     G[k].visible = m !== 'off';
@@ -189,12 +194,12 @@ $('tOpen').onclick = () => setOpenOnly(!state.openOnly);
 $('legSim').onclick = () => setOpenOnly(!state.openOnly);
 
 /* ---------- Simulated objects look different ---------- */
-// Everything simulated is drawn "dashed": diagonal screen-space stripes are cut out of pipes and
-// tunnels, and darkened on cars. The same dashed look marks simulated values in the interface.
+// Simulated pipes and tunnels are drawn "dashed": diagonal screen-space stripes are cut out of them. The same dashed look marks simulated values in the interface.
 function markSimulated() {
   const pr = renderer.getPixelRatio(), P = (9 * pr).toFixed(1), D = (3.5 * pr).toFixed(1);
-  ORDER.filter(k => LAYERS[k].prov === 'simulated').forEach(k => {
-    const dash = k !== 'trafik';
+  // Cars and pedestrians are amber instead (stripes on small moving objects look noisy).
+  ORDER.filter(k => LAYERS[k].prov === 'simulated' && k !== 'trafik').forEach(k => {
+    const dash = true;
     G[k].traverse(o => {
       const mesh = o as THREE.Mesh; if (!mesh.isMesh || !mesh.material) return;
       for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
@@ -688,13 +693,14 @@ let hoverAt: [number, number] | null = null, hoverT = 0, dragging = false;
 function hideTip() { tip.style.display = 'none'; canvas.style.cursor = ''; }
 canvas.addEventListener('pointerdown', () => { dragging = true; hideTip(); });
 window.addEventListener('pointerup', () => { dragging = false; });
-canvas.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && !dragging) hoverAt = [e.clientX, e.clientY]; });
+canvas.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && !dragging) { hoverAt = [e.clientX, e.clientY]; hoverT = 0; } });
 canvas.addEventListener('pointerleave', () => { hoverAt = null; hideTip(); });
 function hoverTick(dt: number) {
+  // Only once the mouse has rested for a moment and the camera is still: raycasting is not free.
   hoverT += dt;
-  if (!hoverAt || !sd || hoverT < 0.09) return;
-  hoverT = 0; const [x, y] = hoverAt; hoverAt = null;
-  const p = pickAt(x, y, true, 8);
+  if (!hoverAt || !sd || hoverT < 0.16 || tween) return;
+  const [x, y] = hoverAt; hoverAt = null;
+  const p = pickAt(x, y, true, 0);
   if (!p) { hideTip(); return; }
   canvas.style.cursor = 'pointer';
   tip.innerHTML = `<b>${p.info.title}</b>${p.info.sub ? `<span>${p.info.sub}</span>` : ''}${provTag(p.info.prov)}`;
@@ -849,15 +855,29 @@ sync();
 load().catch(err => { console.error(err); $('loader').textContent = 'Kunde inte ladda data: ' + err.message; });
 
 /* ---------- Loop ---------- */
+// If the frame rate stays low, render fewer pixels (down to 1x).
+let qT = 0, qFrames = 0, qLow = 0;
+function adaptQuality(now: number) {
+  if (!qT) { qT = now; return; }
+  qFrames++;
+  if (now - qT < 2000) return;
+  const fps = qFrames * 1000 / (now - qT); qT = now; qFrames = 0;
+  if (document.hidden || fps >= 40) { qLow = 0; return; }
+  if (++qLow < 2) return; qLow = 0;
+  if (pixelRatio > 1) { pixelRatio = Math.max(1, pixelRatio - 0.25); renderer.setPixelRatio(pixelRatio); resize(); }
+}
 const v3 = new THREE.Vector3();
 let last = performance.now();
 function frame(now: number) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const exBefore = state.ex, vexBefore = world.scale.y;
   state.ex += (state.explode - state.ex) * Math.min(1, dt * 2.5);
   checkJunction(dt); tourTick(); hoverTick(dt);
   ORDER.forEach(k => { G[k].position.y = LAYERS[k].off * state.ex; });
   world.scale.y += (state.vex - world.scale.y) * Math.min(1, dt * 6);
+  if (Math.abs(state.ex - exBefore) > 1e-4 || Math.abs(world.scale.y - vexBefore) > 1e-4) renderer.shadowMap.needsUpdate = true;
+  adaptQuality(now);
   grid.position.y = (BASE + LAYERS.berg.off * state.ex) * world.scale.y - 60;
   if (tween) {
     camera.position.lerp(tween.p, Math.min(1, dt * 3)); controls.target.lerp(tween.t, Math.min(1, dt * 3));

@@ -41,7 +41,7 @@ export const LAYERS: Record<string, LayerDef> = {
     chips: [['#6ec0ff', 'Spårvagn'], ['#3ddc97', 'Buss'], ['#c9b8ff', 'Båt']]
   },
   trafik: {
-    name: 'Biltrafik', short: 'Biltrafik', c: '#ff8fd0', prov: 'simulated', off: 180,
+    name: 'Biltrafik', short: 'Biltrafik', c: '#ffb454', prov: 'simulated', off: 180,
     icon: 'M5 16V11l2-5h10l2 5v5M3 16h18v2H3zM7 16v2M17 16v2M5 11h14M8 13.5h.01M16 13.5h.01',
     text: 'Visar hur biltrafiken kan se ut på stadens gatunät. Bilarna och antalet fordon är simulerade utifrån en typisk dygnsprofil, eftersom det saknas öppna mätningar för området. Gatunätet, körriktningarna och hastighetsgränserna är verkliga. Verkliga trafikmätningar från Trafikverket finns i lagret Gator.',
     src: 'Gatunät, körriktning och hastighetsgräns: OpenStreetMap (ODbL). Fordonen och trafikmängderna är simulerade.'
