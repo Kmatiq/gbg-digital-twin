@@ -21,6 +21,9 @@ export interface FlowSite { x: number; z: number; y: number; street: string; tun
 const nfi = (v: number) => Math.round(v).toLocaleString('sv-SE');
 const hhmm = (t: number) => new Date(t).toLocaleTimeString('sv-SE', { timeZone: 'Europe/Stockholm', hour: '2-digit', minute: '2-digit' });
 
+// Bar height in metres: low enough not to tower over the buildings, with a label carrying the number.
+export const barHeight = (flow: number) => 6 + flow / 160;
+
 export class LiveFlow {
   group = new THREE.Group();
   sites: FlowSite[] = [];
@@ -106,10 +109,10 @@ export class LiveFlow {
   private build() {
     if (this.bars) { this.group.remove(this.bars); this.bars.geometry.dispose(); }
     if (!this.sites.length) { this.bars = null; return; }
-    const geo = new THREE.CylinderGeometry(2.2, 2.2, 1, 12); geo.translate(0, 0.5, 0);
+    const geo = new THREE.CylinderGeometry(3, 3, 1, 14); geo.translate(0, 0.5, 0);
     const m = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0x4fd1c5, emissive: 0x0d4a45 }), this.sites.length);
     const d = new THREE.Object3D();
-    this.sites.forEach((s, i) => { d.position.set(s.x, s.y, s.z); d.scale.set(1, 4 + s.flow / 50, 1); d.updateMatrix(); m.setMatrixAt(i, d.matrix); });
+    this.sites.forEach((s, i) => { d.position.set(s.x, s.y, s.z); d.scale.set(1, barHeight(s.flow), 1); d.updateMatrix(); m.setMatrixAt(i, d.matrix); });
     m.userData = { pick: 'flow', items: this.sites };
     this.bars = m; this.group.add(m);
   }

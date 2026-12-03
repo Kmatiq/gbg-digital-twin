@@ -316,3 +316,4 @@ body.touring .demo-btn span::after{content:'Avsluta demo';font-size:12px}
 @media (max-height:700px){ #hint{display:none} }
 #hint{transition:opacity .6s}
 body.moved #hint,body.touring #hint{opacity:0}
+.lbl.flow{color:#4fd1c5;border-color:rgba(79,209,197,.45);font-size:10.5px}

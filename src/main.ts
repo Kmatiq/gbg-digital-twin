@@ -5,7 +5,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { LAYERS, ORDER, PROV_LABEL, PROV_TEXT, icon, type LayerKey, type Provenance } from './layers';
 import { BASE, Terrain, buildGeology, buildMark, buildStreetFurniture, buildTrees, buildTunnels, buildUtilities, type SceneData } from './build';
 import { Traffic, Pedestrians, buildStops, profileNow } from './transport';
-import { LiveFlow, JUNCTION, junctionInfo, pedsPerHour } from './live';
+import { LiveFlow, JUNCTION, junctionInfo, pedsPerHour, barHeight } from './live';
 import { StreetSigns } from './signs';
 import { SOURCES, SIMULATED } from './sources';
 import { LiveTransit, departureRows, POLL_S, clock, type Departure } from './transit';
@@ -424,6 +424,12 @@ const LV_DIST = [Infinity, 1300, 520]; // max camera distance (m) at which a lev
 let bInfo: BInfo[] = []; let rInfo: [number, string | null, string, string | null, string | null, number, number | string][] = [];
 let bMesh: THREE.Mesh | null = null, rMesh: THREE.Mesh | null = null;
 let weather: Weather | null = null;
+// Number on top of each traffic measurement bar (vehicles per hour, Trafikverket).
+function refreshFlowLabels() {
+  for (let i = LABELS.length - 1; i >= 0; i--) if (LABELS[i].k === 'flow') { LABELS[i].el.remove(); LABELS.splice(i, 1); }
+  for (const f of live!.sites) addLabel({ t: `${f.flow.toLocaleString('sv-SE')} fordon/h${f.tunnel ? ' i tunneln' : ''}`, x: f.x, y: f.y + barHeight(f.flow) + 3, z: f.z, g: 'vagar', k: 'flow', lv: 1, prio: 2 });
+  LABELS.sort((a, b) => a.prio - b.prio);
+}
 function refreshWeatherLabels() {
   for (let i = LABELS.length - 1; i >= 0; i--) if (LABELS[i].g === 'vader') { LABELS[i].el.remove(); LABELS.splice(i, 1); }
   for (const l of weather!.stationLabels) addLabel({ t: l.t, x: l.x, y: l.y, z: l.z, g: 'vader', k: l.k, prio: l.k === 'ring' ? 6 : 1 });
@@ -800,7 +806,7 @@ async function load() {
   // Live traffic measurements (Trafikverket) belong to the open-data street layer.
   live = new LiveFlow(sd, terrain);
   G.vagar.add(live.group, junctionRing());
-  live.onUpdate = () => { if (dimmed.vagar) { dimmed.vagar = false; applyDim(G.vagar, true); dimmed.vagar = true; } if (current?.eyebrow === 'Korsning') showInfo(junction(), null, true); };
+  live.onUpdate = () => { refreshFlowLabels(); if (dimmed.vagar) { dimmed.vagar = false; applyDim(G.vagar, true); dimmed.vagar = true; } if (current?.eyebrow === 'Korsning') showInfo(junction(), null, true); };
   live.refresh();
   setInterval(() => { if (!document.hidden) live!.refresh(); }, 2 * 60 * 1000);
   // Traffic signs recognised in street-level images (Mapillary).
