@@ -202,18 +202,42 @@ function markSimulated() {
 
 /* ---------- Guided demo ---------- */
 let tourStep: number | null = null;
+// The demo plays by itself; each step stays long enough to read its text. Pause, next and previous work at any time.
+let tourAuto = true, tourT = 0;
+const stepDur = (i: number) => 7 + TOUR[i].text.length / 20;
 function startTour() {
+  tourAuto = true;
   setSettings(false); setSheet(false); clearPick(); controls.autoRotate = false;
   document.body.classList.add('touring'); goStep(0);
 }
 function goStep(i: number) {
-  tourStep = i; const st = TOUR[i];
+  tourStep = i; tourT = 0; const st = TOUR[i];
   current = null; srcView = null; infoMin = false; clearPick();
   setExplode(st.explode); setCut(st.cut); setOpenOnly(st.openOnly, false);
   if (st.focus) state.vis[st.focus] = true;
   state.focus = st.focus;
   sync(); // renders the card, so the free area is known before the camera is fitted
   tween = tourCam(st.cam, st.explode);
+}
+function toggleAuto() {
+  if (tourStep === null) return;
+  if (!tourAuto && tourStep === TOUR.length - 1) { tourAuto = true; goStep(0); return; }
+  tourAuto = !tourAuto; renderInfo();
+}
+// Advance the demo and show the time left in the current step as a filling bar.
+let tourLast = 0;
+function tourTick() {
+  // Wall-clock time, so a slow phone does not stretch the steps.
+  const now = performance.now(), dt = Math.min(0.5, (now - tourLast) / 1000); tourLast = now;
+  if (tourStep === null) return;
+  const bar = $('info').querySelector<HTMLElement>('.tdots i.on');
+  if (tourAuto && !current && srcView === null && !document.hidden) tourT += dt;
+  const dur = stepDur(tourStep);
+  if (bar) bar.style.setProperty('--p', tourAuto ? String(Math.min(1, tourT / dur)) : '1');
+  if (tourAuto && tourT >= dur) {
+    if (tourStep < TOUR.length - 1) goStep(tourStep + 1);
+    else { tourAuto = false; renderInfo(); }
+  }
 }
 function endTour() {
   tourStep = null; document.body.classList.remove('touring');
@@ -500,9 +524,10 @@ function renderInfo() {
     html = head(`Demo ${i + 1} av ${n}`, st.title, undefined, null, 'tourEnd', st.id === 'kp' ? mixTag(facts) : null) +
       `<div class="body"><p class="ttext">${st.text}</p>` + (facts.length ? `<dl>${facts.map(row).join('')}</dl>` : '') +
       (st.id === 'sources' ? `<button type="button" class="more" data-src="-1">Visa alla ${SOURCES.length} datakällor</button>` : '') +
-      `<div class="tdots" aria-hidden="true">${TOUR.map((_, k) => `<i class="${k === i ? 'on' : k < i ? 'done' : ''}"></i>`).join('')}</div>` +
-      `<div class="tnav"><button type="button" data-tour="${i - 1}"${i === 0 ? ' disabled' : ''}>‹ Föregående</button>` +
-      `<button type="button" class="next" data-tour="${i + 1 < n ? i + 1 : 'end'}">${i + 1 < n ? 'Nästa ›' : 'Avsluta demo'}</button></div></div>`;
+      `<div class="tfoot"><div class="tdots" aria-hidden="true">${TOUR.map((_, k) => `<i class="${k === i ? 'on' : k < i ? 'done' : ''}"></i>`).join('')}</div>` +
+      `<div class="tnav"><button type="button" class="prev" data-tour="${i - 1}"${i === 0 ? ' disabled' : ''} aria-label="Föregående">‹</button>` +
+      `<button type="button" class="play" data-tour="auto">${tourAuto && i + 1 < n ? '❚❚ Pausa' : '▶ Spela upp'}</button>` +
+      `<button type="button" class="next" data-tour="${i + 1 < n ? i + 1 : 'end'}">${i + 1 < n ? 'Nästa ›' : 'Avsluta'}</button></div></div></div>`;
   } else if (state.focus) {
     const L = LAYERS[state.focus];
     html = head('Lager i fokus', L.name, undefined, L.prov, 'unfocus') +
@@ -527,7 +552,7 @@ function renderInfo() {
     if (a === 'srcclose') { srcView = null; renderInfo(); }
     if (a === 'tourEnd') endTour();
   });
-  el.querySelectorAll<HTMLButtonElement>('[data-tour]').forEach(b => b.onclick = () => b.dataset.tour === 'end' ? endTour() : goStep(+b.dataset.tour!));
+  el.querySelectorAll<HTMLButtonElement>('[data-tour]').forEach(b => b.onclick = () => b.dataset.tour === 'end' ? endTour() : b.dataset.tour === 'auto' ? toggleAuto() : goStep(+b.dataset.tour!));
   el.querySelectorAll<HTMLButtonElement>('[data-src]').forEach(b => b.onclick = () => openSources(+b.dataset.src!));
   const more = el.querySelector<HTMLButtonElement>('.more');
   if (more && el.querySelector('.det')) more.onclick = () => { const d = el.querySelector<HTMLElement>('.det')!; d.hidden = !d.hidden; more.setAttribute('aria-expanded', String(!d.hidden)); more.textContent = d.hidden ? 'Visa detaljer' : 'Dölj detaljer'; };
@@ -753,7 +778,7 @@ function frame(now: number) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   state.ex += (state.explode - state.ex) * Math.min(1, dt * 2.5);
-  checkJunction(dt);
+  checkJunction(dt); tourTick();
   ORDER.forEach(k => { G[k].position.y = LAYERS[k].off * state.ex; });
   world.scale.y += (state.vex - world.scale.y) * Math.min(1, dt * 6);
   grid.position.y = (BASE + LAYERS.berg.off * state.ex) * world.scale.y - 60;

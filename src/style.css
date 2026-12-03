@@ -260,8 +260,12 @@ body.touring .demo-btn span::after{content:'Avsluta demo';font-size:12px}
 .tdots{display:flex;gap:5px;margin-top:2px}
 .tdots i{flex:1;height:3px;border-radius:2px;background:var(--line-2)}
 .tdots i.done{background:rgba(79,209,197,.45)}
-.tdots i.on{background:var(--accent)}
+.tdots i.on{background:linear-gradient(90deg,var(--accent) calc(var(--p,1) * 100%),var(--line-2) 0)}
+/* The demo buttons stay visible at the bottom of the card, also when the text needs scrolling. */
+.tfoot{display:flex;flex-direction:column;gap:10px;position:sticky;bottom:-14px;margin:0 -14px -14px;padding:8px 14px 14px;background:linear-gradient(rgba(9,22,32,0),rgba(9,22,32,.97) 8px)}
 .tnav{display:flex;gap:8px}
+.tnav .prev{flex:0 0 46px;font-size:18px}
+@media (max-width:760px){.tfoot{bottom:-12px;margin:0 -12px -12px;padding:8px 12px 12px}}
 .tnav button{flex:1;min-height:42px;border-radius:8px;border:1px solid var(--line-2);background:var(--surface-2);font-size:13px}
 .tnav button.next{background:var(--accent);border-color:var(--accent);color:#03231f;font-weight:600}
 .tnav button:disabled{opacity:.35;cursor:default}

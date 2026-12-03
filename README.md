@@ -33,7 +33,7 @@ En interaktiv 3D-modell av centrala Göteborg (1,5 × 1,5 km kring Centralstatio
 
 ## Guidad demo
 
-Knappen **Visa demo** (på telefon **Demo**) går igenom modellen i åtta steg: staden, lagren isärdragna, snitt under gatorna, vad som är simulerat, läget Visa endast öppna data, kollektivtrafik i realtid, Kungsportsplatsen och datakällorna. En länk som slutar på `?demo` startar demon direkt. Pilarna och Esc styr demon på datorn.
+Knappen **Visa demo** (på telefon **Demo**) spelar upp en genomgång i åtta steg, som kan pausas och bläddras: staden, lagren isärdragna, snitt under gatorna, vad som är simulerat, läget Visa endast öppna data, kollektivtrafik i realtid, Kungsportsplatsen och datakällorna. En länk som slutar på `?demo` startar demon direkt. Pilarna och Esc styr demon på datorn.
 
 Allt simulerat ritas streckat i 3D-modellen, med samma streckade märkning i gränssnittet. En teckenförklaring längst ned har knappen **Dölj simulerat**. Kort som blandar öppna och simulerade uppgifter visar hur många som är av varje slag.
 
