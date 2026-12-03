@@ -1,6 +1,7 @@
 // Public transport stops (real, OSM) and simulated car traffic on the real street network.
 import * as THREE from 'three';
 import type { SceneData } from './build';
+import { carGeometry, pedGeometry } from './models';
 
 export function buildStops(d: SceneData): THREE.Group {
   const grp = new THREE.Group();
@@ -74,8 +75,7 @@ export class Traffic {
         this.cars.push({ s: i, d: this.rnd() * s.len, dir, v: (s.v / 3.6) * (0.55 + this.rnd() * 0.35) });
       }
     }
-    const geo = new THREE.BoxGeometry(4.4, 1.5, 1.9);
-    this.mesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0xffffff }), Math.max(1, this.cars.length));
+    this.mesh = new THREE.InstancedMesh(carGeometry(), new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }), Math.max(1, this.cars.length));
     this.mesh.count = this.cars.length;
     const cols = [0xff8fd0, 0xffe7b0, 0xffffff, 0x9fe6ff, 0xff8fd0, 0xd0d6dc].map(c => new THREE.Color(c));
     this.cars.forEach((_, k) => this.mesh.setColorAt(k, cols[k % cols.length]));
@@ -138,4 +138,62 @@ export class Traffic {
   }
 
   carInfo(k: number) { const c = this.cars[k]; const s = this.streets[c.s]; return { street: s.n, kmh: Math.round(c.v * 3.6), limit: s.v, major: s.major, oneway: !!s.oneway }; }
+}
+
+// SIMULATED pedestrians on the pavements around one place (the demo intersection). Their number follows
+// the simulated flow of pedestrians; they walk along the real streets, offset to the pavement.
+interface Ped { s: number; d: number; dir: 1 | -1; v: number; side: number }
+export class Pedestrians {
+  group = new THREE.Group();
+  mesh: THREE.InstancedMesh;
+  private peds: Ped[] = [];
+  private segs: { a: THREE.Vector3; b: THREE.Vector3; len: number; off: number }[] = [];
+  private dummy = new THREE.Object3D();
+  private seed = 4711;
+  private rnd = () => { this.seed = (this.seed * 16807) % 2147483647; return (this.seed - 1) / 2147483646; };
+
+  constructor(d: SceneData, cx: number, cz: number, r: number, count: number) {
+    for (const st of d.streets) for (let i = 1; i < st.pts.length; i++) {
+      const a = new THREE.Vector3(st.pts[i - 1][0], st.pts[i - 1][1], st.pts[i - 1][2]), b = new THREE.Vector3(st.pts[i][0], st.pts[i][1], st.pts[i][2]);
+      const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2, len = Math.hypot(b.x - a.x, b.z - a.z);
+      if (len > 4 && Math.hypot(mx - cx, mz - cz) < r) this.segs.push({ a, b, len, off: st.c === 1 ? 9 : 6 });
+    }
+    const n = this.segs.length ? count : 0;
+    for (let k = 0; k < n; k++) this.peds.push(this.spawn());
+    const cols = [0xffd9a8, 0xffb454, 0xf2e3c9, 0xe8a87c, 0xffc978].map(c => new THREE.Color(c));
+    this.mesh = new THREE.InstancedMesh(pedGeometry(), new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }), Math.max(1, n));
+    this.mesh.count = n; this.mesh.frustumCulled = false;
+    for (let k = 0; k < n; k++) this.mesh.setColorAt(k, cols[k % cols.length]);
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    this.mesh.userData = { pick: 'ped' };
+    this.group.add(this.mesh);
+    this.update(0);
+  }
+  private spawn(): Ped {
+    const s = Math.floor(this.rnd() * this.segs.length);
+    return { s, d: this.rnd() * this.segs[s].len, dir: this.rnd() < 0.5 ? 1 : -1, v: 1.1 + this.rnd() * 0.5, side: this.rnd() < 0.5 ? 1 : -1 };
+  }
+  get count() { return this.peds.length; }
+  update(dt: number) {
+    const m = this.mesh, dm = this.dummy;
+    for (let k = 0; k < this.peds.length; k++) {
+      const p = this.peds[k];
+      p.d += p.dir * p.v * dt;
+      let g = this.segs[p.s];
+      if (p.d < 0 || p.d > g.len) {
+        // Continue on a segment that starts near this end, otherwise turn around.
+        const end = p.dir === 1 ? g.b : g.a;
+        let next = -1;
+        for (let t = 0; t < 6; t++) { const j = Math.floor(this.rnd() * this.segs.length); const h = this.segs[j]; if (j !== p.s && (h.a.distanceTo(end) < 4 || h.b.distanceTo(end) < 4)) { next = j; break; } }
+        if (next >= 0) { const h = this.segs[next]; const fromA = h.a.distanceTo(end) < 4; p.s = next; p.dir = fromA ? 1 : -1; p.d = fromA ? 0 : h.len; }
+        else { p.dir = p.dir === 1 ? -1 : 1; p.d = Math.max(0, Math.min(g.len, p.d)); }
+        g = this.segs[p.s];
+      }
+      const t = p.d / g.len, dx = (g.b.x - g.a.x) / g.len, dz = (g.b.z - g.a.z) / g.len, o = g.off * p.side;
+      dm.position.set(g.a.x + (g.b.x - g.a.x) * t - dz * o, g.a.y + (g.b.y - g.a.y) * t + 0.15, g.a.z + (g.b.z - g.a.z) * t + dx * o);
+      dm.rotation.set(0, Math.atan2(dx * p.dir, dz * p.dir), 0);
+      dm.updateMatrix(); m.setMatrixAt(k, dm.matrix);
+    }
+    m.instanceMatrix.needsUpdate = true;
+  }
 }

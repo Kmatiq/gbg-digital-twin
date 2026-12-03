@@ -297,3 +297,22 @@ body.touring .demo-btn span::after{content:'Avsluta demo';font-size:12px}
   .tools{flex:none}
 }
 @media (max-width:760px){ body.touring #setBtn span{display:none} }
+
+/* ---------- navigation buttons and mouse hints (desktop) ---------- */
+#nav{position:fixed;right:var(--gap);bottom:var(--gap);display:flex;flex-direction:column;gap:0;background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden;
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+#nav button{width:40px;height:40px;display:grid;place-items:center;background:none;border:0;border-top:1px solid var(--line);color:var(--muted);padding:0}
+#nav button:first-child{border-top:0}
+#nav button:hover{color:var(--text);background:rgba(140,185,210,.08)}
+#compassN{transition:none}
+#hint{position:fixed;left:50%;bottom:calc(var(--gap) + 50px);transform:translateX(-50%);margin:0;font:500 11px/1 var(--font-mono);color:rgba(138,165,182,.75);white-space:nowrap;pointer-events:none;
+  text-shadow:0 1px 3px #07121b}
+#tip{position:fixed;left:0;top:0;display:none;flex-direction:column;align-items:flex-start;gap:4px;padding:8px 10px;background:rgba(9,22,32,.95);border:1px solid var(--line-2);border-radius:8px;
+  pointer-events:none;z-index:20;max-width:280px;font-size:12.5px}
+#tip b{font-weight:600}
+#tip span{color:var(--muted);font-size:12px}
+#tip .prov{margin-top:2px;font-size:10px;padding:3px 6px}
+@media (max-width:760px){ #nav,#hint{display:none} }
+@media (max-height:700px){ #hint{display:none} }
+#hint{transition:opacity .6s}
+body.moved #hint,body.touring #hint{opacity:0}

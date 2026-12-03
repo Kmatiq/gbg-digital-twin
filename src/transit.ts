@@ -5,6 +5,7 @@ import proj4 from 'proj4';
 import type { SceneData, Terrain } from './build';
 import type { Info, Row } from './info';
 import { PROXY } from './live';
+import { transitGeometry } from './models';
 
 const VT = PROXY + '/vt/v4';
 export const POLL_S = 10;
@@ -34,8 +35,8 @@ export class LiveTransit {
   private deps = new Map<string, { t: number; p: Promise<Departure[]> }>();
 
   constructor(private sd: SceneData, private terrain: Terrain) {
-    const geo = new THREE.BoxGeometry(1, 1, 1); geo.translate(0, 0.5, 0);
-    this.mesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x1a2a38 }), 300);
+    this.mesh = new THREE.InstancedMesh(transitGeometry(), new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, emissive: 0x101c26 }), 300);
+    this.mesh.castShadow = true;
     this.mesh.count = 0; this.mesh.frustumCulled = false;
     this.mesh.userData = { pick: 'vehicle', items: this.list };
     this.group.add(this.mesh);

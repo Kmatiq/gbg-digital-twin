@@ -141,6 +141,9 @@ const PED_PEAK = 3200;
 const TRAM_PER_H = [1, 0, 0, 0, 0, 2, 4, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 4, 4, 4, 3, 2];
 const lerp = (arr: number[], h: number) => { const a = Math.floor(h) % 24, b = (a + 1) % 24, t = h - Math.floor(h); return arr[a] * (1 - t) + arr[b] * t; };
 
+// Simulated pedestrians per hour through the intersection right now.
+export const pedsPerHour = () => Math.round(PED_PEAK * lerp(PED_PROFILE, stockholmHour()) / 50) * 50;
+
 export function junctionInfo(sd: SceneData, traffic: Traffic | null, live: LiveFlow | null, deps: Departure[] | null = null, transit: LiveTransit | null = null): Info {
   const h = stockholmHour();
   const stop = sd.stops.find(s => s.name === JUNCTION.name);

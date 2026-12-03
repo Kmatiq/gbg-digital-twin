@@ -4,8 +4,8 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { LAYERS, ORDER, PROV_LABEL, PROV_TEXT, icon, type LayerKey, type Provenance } from './layers';
 import { BASE, Terrain, buildGeology, buildMark, buildStreetFurniture, buildTrees, buildTunnels, buildUtilities, type SceneData } from './build';
-import { Traffic, buildStops, profileNow } from './transport';
-import { LiveFlow, JUNCTION, junctionInfo } from './live';
+import { Traffic, Pedestrians, buildStops, profileNow } from './transport';
+import { LiveFlow, JUNCTION, junctionInfo, pedsPerHour } from './live';
 import { StreetSigns } from './signs';
 import { SOURCES, SIMULATED } from './sources';
 import { LiveTransit, departureRows, POLL_S, clock, type Departure } from './transit';
@@ -21,17 +21,26 @@ const canvas = $<HTMLCanvasElement>('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.setClearColor(0x07121b);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0x07121b, 4200, 9000);
 const camera = new THREE.PerspectiveCamera(38, 1, 5, 120000);
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true; controls.dampingFactor = 0.08;
-controls.minDistance = 40; controls.maxDistance = 45000;
-controls.maxPolarAngle = Math.PI * 0.94;
+controls.minDistance = 40; controls.maxDistance = 7000;
+// Not below the slab, where it is easy to get lost; the section and the side view show the ground.
+controls.maxPolarAngle = Math.PI * 0.56;
+controls.zoomToCursor = true; // the scroll wheel zooms towards the point under the mouse
+controls.panSpeed = 1.2;
 controls.autoRotateSpeed = 0.6;
 
 scene.add(new THREE.HemisphereLight(0xbfdcf2, 0x0b1a24, 1.6));
-const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(900, 1600, 700); scene.add(sun);
+const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(-1100, 1250, 950); scene.add(sun);
+// Sun from the south-west, so shadows fall to the side as seen from the usual south-east views.
+// Soft shadows from the buildings and trees give the city depth. One map covers the whole block.
+sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096);
+Object.assign(sun.shadow.camera, { left: -1000, right: 1000, top: 1000, bottom: -1000, near: 200, far: 5200 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
 const grid = new THREE.GridHelper(6000, 60, 0x1d4a5c, 0x0f2a3a);
 (grid.material as THREE.Material).transparent = true; (grid.material as THREE.Material).opacity = 0.5; scene.add(grid);
 
@@ -94,6 +103,7 @@ function setFocus(k: LayerKey) {
 }
 function sync() {
   weather?.setEmphasis(state.focus === 'vader');
+  controls.maxDistance = state.focus === 'vader' ? 45000 : 7000;
   ORDER.forEach(k => {
     const m = mode(k);
     G[k].visible = m !== 'off';
@@ -341,7 +351,8 @@ document.querySelectorAll<HTMLButtonElement>('[data-cam]').forEach(b => b.onclic
   if (b.dataset.cam === 'kp' && sd) { if (state.focus && state.focus !== 'trafik' && state.focus !== 'vagar') { state.focus = null; sync(); } clearPick(); showInfo(junction(), null); }
   if (mq.matches) setSettings(false);
 });
-controls.addEventListener('start', () => { tween = null; });
+controls.addEventListener('start', () => { tween = null; document.body.classList.add('moved'); });
+setTimeout(() => document.body.classList.add('moved'), 20000); // the mouse hint fades after a while
 
 // Keep the model centred in the free area between the panels.
 function resize() {
@@ -367,6 +378,29 @@ resize();
 { const v = camFor('over', 0.5); camera.position.copy(v.p); controls.target.copy(v.t); }
 new ResizeObserver(resize).observe($('info'));
 
+/* ---------- Navigation buttons: zoom, compass, overview ---------- */
+// Keep the point the camera orbits around over the model, so it cannot drift away into the dark.
+function clampTarget() {
+  const t = controls.target, lim = half + 250, y0 = -700, y1 = 500;
+  const cx = Math.max(-lim, Math.min(lim, t.x)), cz = Math.max(-lim, Math.min(lim, t.z)), cy = Math.max(y0, Math.min(y1, t.y));
+  if (cx !== t.x || cy !== t.y || cz !== t.z) { camera.position.x += cx - t.x; camera.position.y += cy - t.y; camera.position.z += cz - t.z; t.set(cx, cy, cz); }
+}
+function zoomBy(f: number) {
+  const off = camera.position.clone().sub(controls.target);
+  const d = Math.max(controls.minDistance, Math.min(controls.maxDistance, off.length() * f));
+  tween = { p: controls.target.clone().add(off.setLength(d)), t: controls.target.clone() };
+}
+// Turn the view so north is up, keeping distance and tilt.
+function faceNorth() {
+  const off = camera.position.clone().sub(controls.target), d = off.length(), pol = controls.getPolarAngle();
+  tween = { p: controls.target.clone().add(new THREE.Vector3(0, Math.cos(pol) * d, Math.sin(pol) * d)), t: controls.target.clone() };
+}
+const compassEl = $('compassN');
+$('zIn').onclick = () => zoomBy(0.6);
+$('zOut').onclick = () => zoomBy(1.6);
+$('nBtn').onclick = faceNorth;
+$('homeBtn').onclick = () => { tween = camFor('over'); };
+
 /* ---------- Labels with zoom levels ---------- */
 // lv 0: overview, 1: block (streets, places, stops), 2: close-up (buildings)
 const labelHost = $('labels');
@@ -391,7 +425,7 @@ function refreshWeatherLabels() {
   LABELS.sort((a, b) => a.prio - b.prio);
 }
 let terrain: Terrain; let geo: ReturnType<typeof buildGeology>; let sd: SceneData; let traffic: Traffic | null = null; let live: LiveFlow | null = null;
-let transit: LiveTransit | null = null; let msigns: StreetSigns | null = null; let kpDeps: Departure[] | null = null;
+let peds: Pedestrians | null = null; let transit: LiveTransit | null = null; let msigns: StreetSigns | null = null; let kpDeps: Departure[] | null = null;
 let highlight: THREE.Object3D | null = null;
 const marker = new THREE.Mesh(new THREE.SphereGeometry(2.2, 16, 12), new THREE.MeshBasicMaterial({ color: 0x4fd1c5, depthTest: false }));
 marker.renderOrder = 10; marker.visible = false; scene.add(marker);
@@ -408,12 +442,12 @@ function highlightTris(mesh: THREE.Mesh, start: number, count: number) {
   mesh.parent!.add(h); return h;
 }
 
-function infoFor(hit: THREE.Intersection, layer: LayerKey): Info | null {
+function infoFor(hit: THREE.Intersection, layer: LayerKey, peek = false): Info | null {
   const o = hit.object; const kind = o.userData.pick as string | undefined;
   const p = G[layer].worldToLocal(hit.point.clone()); const id = hit.instanceId ?? -1;
   if (o === bMesh && hit.faceIndex != null) {
     const b = bInfo[findIdx(bInfo, hit.faceIndex, x => x.triStart)];
-    highlight = highlightTris(bMesh!, b.triStart, b.triCount);
+    if (!peek) highlight = highlightTris(bMesh!, b.triStart, b.triCount);
     return buildingInfo(b);
   }
   if (o === rMesh && hit.faceIndex != null) {
@@ -425,6 +459,7 @@ function infoFor(hit: THREE.Intersection, layer: LayerKey): Info | null {
   const ground = terrain.at(p.x, p.z);
   switch (kind) {
     case 'radar': case 'rain': {
+      if (state.focus !== 'vader') return null; // the faint radar map around the city is only tappable in focus
       const w = weather!.state;
       return { title: 'Nederbörd enligt radar', sub: w.radarTime ? `${w.radarHistoric ? 'Arkiverad radarbild ' + fmtDay(Date.parse(w.radarTime)) : 'Radarbild'} kl. ${fmtTime(Date.parse(w.radarTime))}` : undefined, prov: 'measured',
         rows: [['Över staden', w.radarMmH == null ? 'Uppgift saknas' : w.radarMmH < 0.1 ? 'Ingen nederbörd' : `cirka ${w.radarMmH.toLocaleString('sv-SE', { maximumFractionDigits: 1 })} mm/h`, 'derived'], ['Upplösning', '2 × 2 km', 'measured']],
@@ -444,7 +479,9 @@ function infoFor(hit: THREE.Intersection, layer: LayerKey): Info | null {
         rows: [['Snödjup', `${s.snow} cm`, 'measured'], ['Mätt', s.snowTime ? `${fmtDay(s.snowTime)} kl. ${fmtTime(s.snowTime)}` : 'okänt', 'measured']],
         note: 'Snödjup mäts manuellt en gång per dygn vid SMHI:s stationer. Värdet gäller platsen för stationen, inte hela området. Källa: SMHI, CC BY 4.0.' };
     }
-    case 'stop': return stopCard(o.userData.items[id]);
+    case 'stop': return peek ? stopInfo(o.userData.items[id]) : stopCard(o.userData.items[id]);
+    case 'ped': return { title: 'Gående', sub: 'Vid Kungsportsplatsen', prov: 'simulated', rows: [['Gående genom korsningen', `cirka ${pedsPerHour().toLocaleString('sv-SE')} per timme`, 'simulated']],
+      note: 'De gående är simulerade. Antalet följer en typisk dygnsprofil för innerstaden, eftersom det inte finns öppna räkningar av gående i korsningen. De går längs de verkliga gatorna.' };
     case 'msign': return msigns!.info(o.userData.items[id]);
     case 'vehicle': return transit!.info(o.userData.items[id]);
     case 'flow': return live!.info(o.userData.items[id]);
@@ -612,36 +649,67 @@ function clearPick() {
 
 const ray = new THREE.Raycaster(); const ndc = new THREE.Vector2(); let down: [number, number] | null = null;
 canvas.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
-canvas.addEventListener('pointerup', e => {
-  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6 || !sd) { down = null; return; }
-  down = null;
+// What is under a screen point. Only layers that are fully on (not dimmed) count. A small ring of
+// offsets makes thin objects (pipes, signs, cars) easy to hit; off-centre rays only count for small objects.
+const SMALL = ['util', 'sign', 'lamp', 'car', 'ped', 'stop', 'tree', 'tunnel', 'flow', 'vehicle', 'msign'];
+function pickAt(cx: number, cy: number, peek: boolean, ring = 20): { info: Info; layer: LayerKey; point: THREE.Vector3 } | null {
   const r = canvas.getBoundingClientRect();
-  // Only layers that are fully on (not dimmed) can be tapped. Try a small ring of offsets so thin
-  // objects (pipes, signs, cars) are easy to hit with a finger.
   const active = ORDER.filter(k => mode(k) === 'on').map(k => G[k]);
-  clearPick();
-  const OFFS = [[0, 0], [8, 0], [-8, 0], [0, 8], [0, -8], [14, 14], [-14, 14], [14, -14], [-14, -14], [20, 0], [-20, 0], [0, 20], [0, -20]];
+  const OFFS = [[0, 0], [8, 0], [-8, 0], [0, 8], [0, -8], [14, 14], [-14, 14], [14, -14], [-14, -14], [20, 0], [-20, 0], [0, 20], [0, -20]].filter(([x, y]) => Math.hypot(x, y) <= ring);
   for (const [ox, oy] of OFFS) {
-    ndc.set(((e.clientX + ox - r.left) / r.width) * 2 - 1, -((e.clientY + oy - r.top) / r.height) * 2 + 1);
+    ndc.set(((cx + ox - r.left) / r.width) * 2 - 1, -((cy + oy - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(ndc, camera);
     const hits = ray.intersectObjects(active, true)
       .filter(h => clipPlane.distanceToPoint(h.point) >= 0 && !(h.object as THREE.Line).isLine && h.object !== highlight && h.object.visible);
-    // Off-centre rays only count for small objects, not for big surfaces behind them.
-    const small = (h: THREE.Intersection) => ['util', 'sign', 'lamp', 'car', 'stop', 'tree', 'tunnel', 'flow', 'vehicle', 'msign'].includes(h.object.userData.pick);
     for (const h of hits) {
-      if ((ox || oy) && !small(h)) continue;
+      if ((ox || oy) && !SMALL.includes(h.object.userData.pick)) continue;
       let o: THREE.Object3D | null = h.object; while (o && !ORDER.includes(o.name as LayerKey)) o = o.parent;
       if (!o) continue;
-      const info = infoFor(h, o.name as LayerKey);
-      if (info) {
-        if (!highlight) { marker.position.copy(h.point); marker.visible = true; }
-        showInfo(info, o.name as LayerKey);
-        return;
-      }
+      const info = infoFor(h, o.name as LayerKey, peek);
+      if (info) return { info, layer: o.name as LayerKey, point: h.point.clone() };
       if (!(ox || oy)) break;
     }
   }
-  showInfo(null);
+  return null;
+}
+canvas.addEventListener('pointerup', e => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6 || !sd) { down = null; return; }
+  down = null;
+  clearPick(); hideTip();
+  const p = pickAt(e.clientX, e.clientY, false);
+  if (!p) { showInfo(null); return; }
+  if (!highlight) { marker.position.copy(p.point); marker.visible = true; }
+  showInfo(p.info, p.layer);
+});
+
+/* ---------- Mouse: hover tooltip, pointer cursor, double-click to fly ---------- */
+const tip = document.createElement('div'); tip.id = 'tip'; document.body.appendChild(tip);
+let hoverAt: [number, number] | null = null, hoverT = 0, dragging = false;
+function hideTip() { tip.style.display = 'none'; canvas.style.cursor = ''; }
+canvas.addEventListener('pointerdown', () => { dragging = true; hideTip(); });
+window.addEventListener('pointerup', () => { dragging = false; });
+canvas.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && !dragging) hoverAt = [e.clientX, e.clientY]; });
+canvas.addEventListener('pointerleave', () => { hoverAt = null; hideTip(); });
+function hoverTick(dt: number) {
+  hoverT += dt;
+  if (!hoverAt || !sd || hoverT < 0.09) return;
+  hoverT = 0; const [x, y] = hoverAt; hoverAt = null;
+  const p = pickAt(x, y, true, 8);
+  if (!p) { hideTip(); return; }
+  canvas.style.cursor = 'pointer';
+  tip.innerHTML = `<b>${p.info.title}</b>${p.info.sub ? `<span>${p.info.sub}</span>` : ''}${provTag(p.info.prov)}`;
+  tip.style.display = 'flex';
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.transform = `translate(${Math.min(x + 16, window.innerWidth - w - 8)}px,${Math.max(8, y - h - 12)}px)`;
+}
+// Double-click: fly to the point, closer if far away.
+canvas.addEventListener('dblclick', e => {
+  const r = canvas.getBoundingClientRect();
+  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObjects(ORDER.filter(k => mode(k) === 'on').map(k => G[k]), true).find(h => clipPlane.distanceToPoint(h.point) >= 0 && !(h.object as THREE.Line).isLine);
+  if (!hit) return;
+  const off = camera.position.clone().sub(controls.target), d = Math.max(140, Math.min(off.length() * 0.55, 700));
+  tween = { p: hit.point.clone().add(off.setLength(d)), t: hit.point.clone() };
 });
 
 /* ---------- Kungsportsplatsen intersection ---------- */
@@ -697,7 +765,7 @@ async function load() {
   half = terrain.half;
 
   bMesh = bglb.scene.getObjectByProperty('type', 'Mesh') as THREE.Mesh;
-  bMesh.material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  bMesh.material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   G.hus.add(bglb.scene);
   bInfo = (bjson.rows as unknown[][]).map(r => Object.fromEntries((bjson.fields as string[]).map((f, i) => [f, r[i]])) as unknown as BInfo);
   rInfo = rjson;
@@ -707,6 +775,13 @@ async function load() {
   G.vagar.add(rglb.scene, buildStreetFurniture(sd));
 
   G.mark.add(buildMark(terrain), buildTrees(sd));
+  // Shadows: buildings and trees cast, the ground, streets and buildings receive.
+  bMesh.castShadow = bMesh.receiveShadow = true; rMesh.receiveShadow = true;
+  G.mark.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh) return; m.receiveShadow = true; if (m.userData.pick === 'tree') m.castShadow = true; });
+  // Thin dark edges make the building volumes read like an architectural model.
+  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(bMesh.geometry, 28), new THREE.LineBasicMaterial({ color: 0x1c2b38, transparent: true, opacity: 0.55 }));
+  edges.position.copy(bMesh.position); edges.quaternion.copy(bMesh.quaternion); edges.scale.copy(bMesh.scale);
+  bMesh.parent!.add(edges);
   G.ledn.add(buildUtilities(sd));
   G.tunnlar.add(buildTunnels(sd));
   geo = buildGeology(sd, terrain);
@@ -714,6 +789,8 @@ async function load() {
   G.kollektiv.add(buildStops(sd));
   traffic = new Traffic(sd);
   G.trafik.add(traffic.group);
+  peds = new Pedestrians(sd, JUNCTION.x, JUNCTION.z, 230, Math.max(20, Math.min(160, Math.round(pedsPerHour() / 18))));
+  G.trafik.add(peds.group);
   // Live traffic measurements (Trafikverket) belong to the open-data street layer.
   live = new LiveFlow(sd, terrain);
   G.vagar.add(live.group, junctionRing());
@@ -778,7 +855,7 @@ function frame(now: number) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   state.ex += (state.explode - state.ex) * Math.min(1, dt * 2.5);
-  checkJunction(dt); tourTick();
+  checkJunction(dt); tourTick(); hoverTick(dt);
   ORDER.forEach(k => { G[k].position.y = LAYERS[k].off * state.ex; });
   world.scale.y += (state.vex - world.scale.y) * Math.min(1, dt * 6);
   grid.position.y = (BASE + LAYERS.berg.off * state.ex) * world.scale.y - 60;
@@ -787,6 +864,7 @@ function frame(now: number) {
     if (camera.position.distanceTo(tween.p) < 1) tween = null;
   }
   if (traffic && G.trafik.visible) traffic.update(dt);
+  if (peds && G.trafik.visible && camera.position.distanceTo(controls.target) < 1400) peds.update(dt);
   if (weather && G.vader.visible) weather.update(dt);
   if (transit && G.kollektiv.visible) transit.update(dt);
   { // keep depth precision good from street level to the regional view
@@ -795,6 +873,8 @@ function frame(now: number) {
     const fog = scene.fog as THREE.Fog; fog.near = Math.max(4200, d * 1.6); fog.far = Math.max(9000, d * 4);
   }
   controls.update();
+  clampTarget();
+  compassEl.style.transform = `rotate(${-controls.getAzimuthalAngle()}rad)`;
   renderer.render(scene, camera);
 
   const w = window.innerWidth, h = window.innerHeight;

@@ -37,6 +37,10 @@ Knappen **Visa demo** (på telefon **Demo**) spelar upp en genomgång i åtta st
 
 Allt simulerat ritas streckat i 3D-modellen, med samma streckade märkning i gränssnittet. En teckenförklaring längst ned har knappen **Dölj simulerat**. Kort som blandar öppna och simulerade uppgifter visar hur många som är av varje slag.
 
+## Grafik och styrning
+
+Fordonen är enkla 3D-modeller med fönster. Husen har skuggor från en sol i sydväst och tunna kanter. Vid Kungsportsplatsen går simulerade gående längs gatorna. Med musen vrider man genom att dra, flyttar med högerklick och scrollar för att zooma mot muspekaren. Dubbelklick flyger dit, och när pekaren är över något visas namn och märkning. Knapparna nere till höger zoomar, vrider norr uppåt och visar hela modellen. Kameran kan inte hamna under plattan eller flyttas bort från modellen.
+
 ## Datakällor i appen
 
 Knappen **Datakällor** (på telefon under **Visning**) visar alla öppna datakällor. Tryck på en källa för att se vad den används till, licens och hämtning, och bläddra vidare med Föregående och Nästa. Listan finns i `src/sources.ts`.
