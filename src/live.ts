@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import proj4 from 'proj4';
 import type { SceneData, Terrain } from './build';
 import type { Info, Row } from './info';
-import { Traffic, stockholmHour } from './transport';
+import { Traffic } from './transport';
+import { clock, stockholmHour, hhmmOf } from './clock';
 import type { Departure, LiveTransit } from './transit';
 
 // Public address of the Cloudflare Worker that holds the API keys (see proxy/README.md). Not a secret.
@@ -149,6 +150,8 @@ export const pedsPerHour = () => Math.round(PED_PEAK * lerp(PED_PROFILE, stockho
 
 export function junctionInfo(sd: SceneData, traffic: Traffic | null, live: LiveFlow | null, deps: Departure[] | null = null, transit: LiveTransit | null = null): Info {
   const h = stockholmHour();
+  // Real-time data only exist for now: at another chosen time the simulated estimates are used instead.
+  if (!clock.live) { deps = null; transit = null; live = null; }
   const stop = sd.stops.find(s => s.name === JUNCTION.name);
   const regular = (stop?.lines.tram ?? []).filter(l => /^\d+$/.test(l));
   const trams = Math.round(regular.length * 2 * lerp(TRAM_PER_H, h));
@@ -172,11 +175,13 @@ export function junctionInfo(sd: SceneData, traffic: Traffic | null, live: LiveF
   const near = live?.sites.length ? [...live.sites].sort((a, b) => Math.hypot(a.x - JUNCTION.x, a.z - JUNCTION.z) - Math.hypot(b.x - JUNCTION.x, b.z - JUNCTION.z))[0] : null;
   if (near) rows.push([`Närmaste mätning (${Math.round(Math.hypot(near.x - JUNCTION.x, near.z - JUNCTION.z) / 10) * 10} m bort)`, `${nfi(near.flow)} fordon/h${near.street ? ', ' + near.street : ''}`, 'measured']);
   return {
-    title: JUNCTION.name, sub: `Korsningen just nu, kl. ${hhmm(Date.now())}`, prov: 'simulated', rows,
+    title: JUNCTION.name, sub: clock.live ? `Korsningen just nu, kl. ${hhmm(Date.now())}` : `Korsningen kl. ${hhmmOf(h)}, vald tid`, prov: 'simulated', rows,
     details: [['Biltrafik', 'Dygnsprofil på OSM:s gatunät', 'simulated'],
       hour ? ['Kollektivtrafik', 'Avgångar i realtid från Västtrafik', 'measured'] : ['Spårvagnar', 'Linjer från OSM, typisk turtäthet', 'simulated'],
       ['Gående', 'Typisk dygnsprofil för innerstaden', 'simulated']],
-    note: hour
+    note: !clock.live
+      ? `Du tittar på kl. ${hhmmOf(h)}. Avgångar och trafikmätningar i realtid finns bara för just nu, så här visas typiska värden för den tiden i stället. Alla siffror utom linjerna är därför simulerade. Tryck på Nu för att se realtidsdata.`
+      : hour
       ? 'Det finns inga öppna mätningar av biltrafiken eller de gående i korsningen, så de siffrorna är simulerade utifrån typiska dygnsprofiler. Avgångarna och fordonen vid torget kommer i realtid från Västtrafik. Den närmaste verkliga trafikmätningen kommer från Trafikverket och visas som jämförelse.'
       : 'Det finns inga öppna mätningar av trafiken i korsningen. Antalet fordon, spårvagnar och gående är därför simulerade utifrån typiska dygnsprofiler. Linjerna kommer från OpenStreetMap. Den närmaste verkliga mätningen kommer från Trafikverket och visas som jämförelse.'
   };

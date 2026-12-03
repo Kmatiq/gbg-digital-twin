@@ -10,6 +10,7 @@ import { StreetSigns } from './signs';
 import { SOURCES, SIMULATED } from './sources';
 import { LiveTransit, departureRows, POLL_S, clock, type Departure } from './transit';
 import { TOUR, type TourCam } from './tour';
+import { clock as modelTime, sunPosition, hhmmOf } from './clock';
 import { Weather, fmtTime, fmtDay, REGION } from './weather';
 import { buildingInfo, roadInfo, utilInfo, tunnelInfo, stopInfo, SIGN, nf, type BInfo, type Info, type Row } from './info';
 
@@ -38,12 +39,12 @@ controls.zoomToCursor = true; // the scroll wheel zooms towards the point under 
 controls.panSpeed = 1.2;
 controls.autoRotateSpeed = 0.6;
 
-scene.add(new THREE.HemisphereLight(0xbfdcf2, 0x0b1a24, 1.6));
+const hemi = new THREE.HemisphereLight(0xbfdcf2, 0x0b1a24, 1.6); scene.add(hemi);
+// The sun stands where it really does over Gothenburg at the model time (see applySun).
 const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(-1100, 1250, 950); scene.add(sun);
-// Sun from the south-west, so shadows fall to the side as seen from the usual south-east views.
 // Soft shadows from the buildings and trees give the city depth. One map covers the whole block.
 sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096);
-Object.assign(sun.shadow.camera, { left: -1000, right: 1000, top: 1000, bottom: -1000, near: 200, far: 5200 });
+Object.assign(sun.shadow.camera, { left: -1100, right: 1100, top: 1100, bottom: -1100, near: 200, far: 5200 });
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
 const grid = new THREE.GridHelper(6000, 60, 0x1d4a5c, 0x0f2a3a);
 (grid.material as THREE.Material).transparent = true; (grid.material as THREE.Material).opacity = 0.5; scene.add(grid);
@@ -54,6 +55,7 @@ const G = {} as Record<LayerKey, THREE.Group>;
 ORDER.forEach(k => { G[k] = new THREE.Group(); G[k].name = k; world.add(G[k]); });
 
 /* ---------- State ---------- */
+const RT_ONLY: LayerKey[] = ['matning', 'vader'];
 type Mode = 'on' | 'dim' | 'off';
 const state = {
   vex: 1.5, vis: {} as Record<string, boolean>, focus: null as LayerKey | null, openOnly: false, labels: true, rot: false,
@@ -62,6 +64,8 @@ const state = {
 ORDER.forEach(k => state.vis[k] = true);
 const mode = (k: LayerKey): Mode => {
   if (!state.vis[k] || (state.openOnly && LAYERS[k].prov === 'simulated')) return 'off';
+  // Measurements and radar only exist for now, not for another chosen time of day.
+  if (!modelTime.live && RT_ONLY.includes(k)) return 'off';
   // Weather is an overlay on the whole city, so focusing it does not dim the city.
   return state.focus && state.focus !== k && state.focus !== 'vader' ? 'dim' : 'on';
 };
@@ -119,6 +123,9 @@ function sync() {
     r.classList.toggle('dim', dim);
     r.classList.toggle('off', !state.vis[k]);
     r.classList.toggle('blocked', state.openOnly && LAYERS[k].prov === 'simulated');
+    const rt = !modelTime.live && (RT_ONLY.includes(k) || k === 'kollektiv');
+    r.classList.toggle('rtonly', rt);
+    r.querySelector('.pv')!.textContent = rt ? (k === 'kollektiv' ? 'Fordon visas vid Nu' : 'Visas vid Nu') : PROV_LABEL[LAYERS[k].prov];
     r.querySelector('.pick')!.setAttribute('aria-pressed', String(state.focus === k));
     const eye = r.querySelector('.eye')!; eye.setAttribute('aria-pressed', String(state.vis[k])); eye.innerHTML = state.vis[k] ? EYE_ON : EYE_OFF;
   });
@@ -233,7 +240,7 @@ let tourStep: number | null = null;
 let tourAuto = true, tourT = 0;
 const stepDur = (i: number) => 7 + TOUR[i].text.length / 20;
 function startTour() {
-  tourAuto = true;
+  tourAuto = true; stopDay(); modelTime.set(null);
   setSettings(false); setSheet(false); clearPick(); controls.autoRotate = false;
   document.body.classList.add('touring'); goStep(0);
 }
@@ -828,7 +835,7 @@ async function load() {
   G.kollektiv.add(buildStops(sd));
   traffic = new Traffic(sd);
   G.trafik.add(traffic.group);
-  peds = new Pedestrians(sd, JUNCTION.x, JUNCTION.z, 230, Math.max(20, Math.min(160, Math.round(pedsPerHour() / 18))));
+  peds = new Pedestrians(sd, JUNCTION.x, JUNCTION.z, 230, 180, pedCount());
   G.trafik.add(peds.group);
   // Live traffic measurements (Trafikverket) are their own layer, so they can be hidden without the streets.
   live = new LiveFlow(sd, terrain);
@@ -869,11 +876,11 @@ async function load() {
   LABELS.sort((a, b) => a.prio - b.prio);
 
   $('sB').textContent = String(sd.stats.buildings);
-  $('sC').textContent = String(traffic.cars.length);
+  $('sC').textContent = String(traffic.active);
   $('sH').textContent = String(sd.stops.length);
   const h = sd.stats.heights;
   $('foot').innerHTML = `<b>Om datan.</b> Området omfattar 1,5 × 1,5 kilometer i koordinatsystemet SWEREF 99 12 00. Av byggnaderna har ${h.baskarta} en höjd som är beräknad ur uppmätta tak, ${h.osmHeight ?? 0} har en höjd angiven i OpenStreetMap och ${h.osmLevels} har en höjd som är uppskattad ur antalet våningar. För ${h.fallback} byggnader saknas uppgift; de visas i grått. ` +
-    `Biltrafiken är simulerad och motsvarar just nu ${Math.round(profileNow() * 100)} procent av trafiken under rusningstid. ` +
+    `Biltrafiken är simulerad och motsvarar <span id="footShare">${Math.round(profileNow() * 100)}</span> procent av trafiken under rusningstid vid modellens tid. ` +
     `Källor: Göteborgs Stads baskarta (${sd.sources.baskarta.date}) och höjdmodell 2022, CC0. Sveriges geologiska undersökning (SGU), CC0, hämtat ${sd.sources.sgu.date}. © OpenStreetMaps bidragsgivare, ODbL, hämtat ${sd.sources.osm.date}.`;
   markSimulated();
   clipToSlab();
@@ -887,6 +894,79 @@ async function load() {
 }
 sync();
 load().catch(err => { console.error(err); $('loader').textContent = 'Kunde inte ladda data: ' + err.message; });
+
+/* ---------- Model time ---------- */
+// The time slider moves the model to another hour of today. Simulated traffic and pedestrians follow
+// their day profiles, the sun is placed where it stands at that time, and the real-time layers are
+// hidden because their data only exist for now.
+const pedCount = () => Math.max(6, Math.min(180, Math.round(pedsPerHour() / 18)));
+const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const SKY_DAY = new THREE.Color(0xbfdcf2), SKY_NIGHT = new THREE.Color(0x7d98c4), SUN_WARM = new THREE.Color(0xffc58f), WHITE = new THREE.Color(0xffffff);
+let sunNow = { alt: 30, az: 200 };
+function applySun() {
+  const sp = sunPosition(modelTime.ms);
+  if (Math.abs(sp.alt - sunNow.alt) < 0.25 && Math.abs(sp.az - sunNow.az) < 0.5) return;
+  sunNow = sp;
+  // Below about 6 degrees the shadows would cover the whole city; the light keeps the true direction.
+  const a = Math.max(sp.alt, 6) * Math.PI / 180, z = sp.az * Math.PI / 180, D = 2200;
+  sun.position.set(Math.cos(a) * Math.sin(z) * D, Math.sin(a) * D, -Math.cos(a) * Math.cos(z) * D);
+  sun.intensity = 1.9 * smooth(-1, 9, sp.alt);
+  sun.color.lerpColors(SUN_WARM, WHITE, smooth(3, 25, sp.alt));
+  const day = smooth(-8, 6, sp.alt);
+  hemi.intensity = 1.4 + 0.3 * day; hemi.color.lerpColors(SKY_NIGHT, SKY_DAY, day);
+  renderer.shadowMap.needsUpdate = true;
+}
+// The slider track shows when the sun is up today (derived from the sun's position).
+function paintDayTrack() {
+  const stops: string[] = []; const midnight = modelTime.ms - modelTime.hour * 3600_000;
+  for (let i = 0; i <= 48; i++) {
+    const alt = sunPosition(midnight + i * 1800_000).alt, d = smooth(-8, 4, alt);
+    stops.push(`rgba(${Math.round(20 + 60 * d)},${Math.round(40 + 90 * d)},${Math.round(60 + 100 * d)},${(0.55 + 0.35 * d).toFixed(2)}) ${(i / 48 * 100).toFixed(1)}%`);
+  }
+  $('tSlider').style.setProperty('--track', `linear-gradient(90deg,${stops.join(',')})`);
+}
+let dayPlay = false, playH = 0, lastCard = 0;
+function stopDay() { dayPlay = false; $('tPlay').setAttribute('aria-pressed', 'false'); $('tPlay').innerHTML = PLAY_I; }
+const PLAY_I = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M7 5l12 7-12 7z" fill="currentColor"/></svg>';
+const PAUSE_I = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></svg>';
+function renderTime() {
+  const h = modelTime.hour, live = modelTime.live, sl = $<HTMLInputElement>('tSlider');
+  if (document.activeElement !== sl || dayPlay) sl.value = String(Math.round(h * 60));
+  $('tVal').textContent = hhmmOf(h);
+  $('tState').textContent = live ? 'Nu' : 'Vald tid';
+  $('tLive').setAttribute('aria-pressed', String(live));
+  $('timebar').classList.toggle('shifted', !live);
+  $('tSun').textContent = sunNow.alt > 0 ? `Sol ${Math.round(sunNow.alt)}°` : 'Mörkt';
+  $('tSun').title = `Solens höjd över horisonten, beräknad för Göteborg: ${sunNow.alt.toLocaleString('sv-SE', { maximumFractionDigits: 1 })}°`;
+}
+let wasLive = true;
+function onTime() {
+  traffic?.setLevel(); peds?.setCount(pedCount());
+  if (transit) transit.mesh.visible = modelTime.live;
+  applySun(); renderTime();
+  if (traffic) $('sC').textContent = String(traffic.active);
+  const fs = document.getElementById('footShare'); if (fs) fs.textContent = String(Math.round(profileNow() * 100));
+  if (wasLive !== modelTime.live) { wasLive = modelTime.live; clearPick(); sync(); }
+  const now = performance.now();
+  if (now - lastCard > 400 && current?.eyebrow === 'Korsning') { lastCard = now; showInfo(junction(), null, true); }
+}
+modelTime.onChange(onTime);
+$<HTMLInputElement>('tSlider').addEventListener('input', e => { stopDay(); modelTime.set(+(e.target as HTMLInputElement).value / 60); });
+$('tLive').onclick = () => { stopDay(); modelTime.set(null); };
+$('tPlay').onclick = () => {
+  if (dayPlay) { stopDay(); return; }
+  playH = modelTime.hour; modelTime.set(Math.floor(playH * 12) / 12);
+  dayPlay = true; $('tPlay').setAttribute('aria-pressed', 'true'); $('tPlay').innerHTML = PAUSE_I;
+};
+$('tPlay').innerHTML = PLAY_I;
+let liveT = 0;
+function timeTick(dt: number, now: number) {
+  // Playing the day: one hour every 1.6 seconds, in steps of five minutes.
+  if (dayPlay) { playH = (playH + dt / 1.6) % 24; modelTime.set(Math.floor(playH * 12) / 12); }
+  // Following now: refresh the clock, profiles and sun once a minute.
+  if (modelTime.live && now - liveT > 60_000) { liveT = now; onTime(); }
+}
+paintDayTrack(); applySun(); renderTime();
 
 /* ---------- Loop ---------- */
 // If the frame rate stays low, render fewer pixels (down to 1x).
@@ -921,6 +1001,7 @@ function frame(now: number) {
   if (peds && G.trafik.visible && camera.position.distanceTo(controls.target) < 1400) peds.update(dt);
   if (weather && G.vader.visible) weather.update(dt);
   if (transit && G.kollektiv.visible) transit.update(dt);
+  timeTick(dt, now);
   { // keep depth precision good from street level to the regional view
     const d = camera.position.distanceTo(controls.target); if (msigns && G.vagar.visible) msigns.update(d); const near = Math.min(60, Math.max(2, d * 0.002));
     if (Math.abs(near - camera.near) / camera.near > 0.2) { camera.near = near; camera.updateProjectionMatrix(); }

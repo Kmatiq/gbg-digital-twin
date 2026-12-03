@@ -29,7 +29,7 @@ export class LiveTransit {
   list: Vehicle[] = [];
   error: string | null = null;
   fetched = 0;
-  private mesh: THREE.InstancedMesh;
+  mesh: THREE.InstancedMesh;
   private dummy = new THREE.Object3D();
   private gids = new Map<string, Promise<string | null>>();
   private deps = new Map<string, { t: number; p: Promise<Departure[]> }>();

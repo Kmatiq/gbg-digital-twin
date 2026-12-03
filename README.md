@@ -39,7 +39,15 @@ Allt simulerat ritas streckat i 3D-modellen, med samma streckade märkning i gr�
 
 ## Grafik och styrning
 
-Fordonen är enkla 3D-modeller med fönster. Husen har skuggor från en sol i sydväst och tunna kanter. Vid Kungsportsplatsen går simulerade gående längs gatorna. Bilar och gående är orange i stället för streckade. Med musen vrider man genom att dra, flyttar med högerklick och scrollar för att zooma mot muspekaren. Dubbelklick flyger dit, och när pekaren är över något visas namn och märkning. Knapparna nere till höger zoomar, vrider norr uppåt och visar hela modellen. Kameran kan inte hamna under plattan eller flyttas bort från modellen.
+Fordonen är enkla 3D-modeller med fönster. Husen har skuggor och tunna kanter. Vid Kungsportsplatsen går simulerade gående längs gatorna. Bilar och gående är orange i stället för streckade. Med musen vrider man genom att dra, flyttar med högerklick och scrollar för att zooma mot muspekaren. Dubbelklick flyger dit, och när pekaren är över något visas namn och märkning. Knapparna nere till höger zoomar, vrider norr uppåt och visar hela modellen. Kameran kan inte hamna under plattan eller flyttas bort från modellen.
+
+## Tid på dygnet
+
+Tidsfältet längst ned visar modellens tid. Som standard visas **Nu**. Med reglaget väljer man en annan tid under dagen, och med uppspelningsknappen går ett dygn på knappt 40 sekunder.
+
+- **Solen** står där den står över Göteborg vid den tiden och det datumet (beräknad med astronomiska formler). Skuggorna följer den. Reglagets bakgrund visar när det är ljust.
+- **Simulerade värden** (biltrafik, gående, spårvagnar per timme vid Kungsportsplatsen) följer sina dygnsprofiler. Antalet bilar och gående i modellen ändras.
+- **Realtidsdata** finns bara för just nu. Vid en annan tid döljs trafikmätningarna, radarn och fordonens positioner. Lagren märks "Visas vid Nu", och panelen för korsningen visar typiska värden märkta som simulerade.
 
 ## Datakällor i appen
 

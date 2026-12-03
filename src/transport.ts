@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import type { SceneData } from './build';
 import { carGeometry, pedGeometry } from './models';
+import { stockholmHour } from './clock';
 
 export function buildStops(d: SceneData): THREE.Group {
   const grp = new THREE.Group();
@@ -27,23 +28,22 @@ export const HOUR_PROFILE = [0.12, 0.08, 0.06, 0.06, 0.1, 0.28, 0.6, 0.95, 1, 0.
 // Peak-hour flow per direction used for the simulation (vehicles/hour), by road class.
 export const PEAK_FLOW = { major: 900, minor: 180 };
 
-export function stockholmHour(): number {
-  const parts = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', hour: 'numeric', minute: 'numeric' }).formatToParts(new Date());
-  const h = +(parts.find(p => p.type === 'hour')?.value ?? 12), m = +(parts.find(p => p.type === 'minute')?.value ?? 0);
-  return h + m / 60;
-}
+export { stockholmHour };
 export function profileNow(): number {
   const h = stockholmHour(); const a = Math.floor(h) % 24, b = (a + 1) % 24, t = h - Math.floor(h);
   return HOUR_PROFILE[a] * (1 - t) + HOUR_PROFILE[b] * t;
 }
 
 interface Street { n: string; major: boolean; oneway: number; v: number; pts: THREE.Vector3[]; cum: number[]; len: number; startLinks: number[]; endLinks: number[] }
-interface Car { s: number; d: number; dir: 1 | -1; v: number; }
+interface Car { s: number; d: number; dir: 1 | -1; v: number; u: number }
 
 export class Traffic {
   group = new THREE.Group();
   streets: Street[] = [];
   cars: Car[] = [];
+  // Cars are sorted by a random key; only the first `active` are on the streets, so the number can
+  // follow the time of day without rebuilding the mesh.
+  active = 0;
   mesh: THREE.InstancedMesh;
   private dummy = new THREE.Object3D();
   private rnd: () => number;
@@ -65,18 +65,17 @@ export class Traffic {
       s.startLinks = (at.get(key(s.pts[0])) ?? []).filter(j => j !== i);
       s.endLinks = (at.get(key(s.pts[s.pts.length - 1])) ?? []).filter(j => j !== i);
     });
-    // Number of cars from road length and the simulated time-of-day profile.
-    const f = profileNow();
+    // Number of cars from road length at peak hour; the time-of-day profile picks how many drive.
     for (let i = 0; i < this.streets.length; i++) {
       const s = this.streets[i];
-      const per = s.major ? 38 : 110; const n = Math.floor((s.len / per) * (0.25 + f) + this.rnd());
+      const per = s.major ? 38 : 110; const n = Math.floor((s.len / per) * 1.25 + this.rnd());
       for (let k = 0; k < n; k++) {
         const dir: 1 | -1 = s.oneway === 1 ? 1 : s.oneway === -1 ? -1 : (this.rnd() < 0.5 ? 1 : -1);
-        this.cars.push({ s: i, d: this.rnd() * s.len, dir, v: (s.v / 3.6) * (0.55 + this.rnd() * 0.35) });
+        this.cars.push({ s: i, d: this.rnd() * s.len, dir, v: (s.v / 3.6) * (0.55 + this.rnd() * 0.35), u: this.rnd() });
       }
     }
+    this.cars.sort((a, b) => a.u - b.u);
     this.mesh = new THREE.InstancedMesh(carGeometry(), new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }), Math.max(1, this.cars.length));
-    this.mesh.count = this.cars.length;
     // Simulated cars are drawn in amber tones, the colour used for simulated values in the interface.
     const cols = [0xffb454, 0xf2c48d, 0xe89a3c, 0xffd59a, 0xd98a2b, 0xf7e1bf].map(c => new THREE.Color(c));
     this.cars.forEach((_, k) => this.mesh.setColorAt(k, cols[k % cols.length]));
@@ -84,6 +83,14 @@ export class Traffic {
     this.mesh.frustumCulled = false;
     this.mesh.userData = { pick: 'car', traffic: this };
     this.group.add(this.mesh);
+    this.setLevel();
+  }
+
+  // Number of cars from the simulated profile at the model time.
+  setLevel() {
+    const thr = (0.25 + profileNow()) / 1.25;
+    let n = 0; while (n < this.cars.length && this.cars[n].u < thr) n++;
+    this.active = n; this.mesh.count = n;
     this.update(0);
   }
 
@@ -98,7 +105,7 @@ export class Traffic {
     let flow = 0;
     for (const s of this.streets) if (s.pts.some(p => Math.hypot(p.x - x, p.z - z) < r)) flow += this.flowFor(s.major, s.oneway !== 0);
     let now = 0; const m = new THREE.Matrix4(), p = new THREE.Vector3();
-    for (let k = 0; k < this.cars.length; k++) { this.mesh.getMatrixAt(k, m); p.setFromMatrixPosition(m); if (Math.hypot(p.x - x, p.z - z) < r) now++; }
+    for (let k = 0; k < this.active; k++) { this.mesh.getMatrixAt(k, m); p.setFromMatrixPosition(m); if (Math.hypot(p.x - x, p.z - z) < r) now++; }
     return { flow: flow / 2, now };
   }
 
@@ -122,7 +129,7 @@ export class Traffic {
 
   update(dt: number) {
     const m = this.mesh, dummy = this.dummy;
-    for (let k = 0; k < this.cars.length; k++) {
+    for (let k = 0; k < this.active; k++) {
       const c = this.cars[k];
       c.d += c.dir * c.v * dt;
       let s = this.streets[c.s];
@@ -153,31 +160,34 @@ export class Pedestrians {
   private seed = 4711;
   private rnd = () => { this.seed = (this.seed * 16807) % 2147483647; return (this.seed - 1) / 2147483646; };
 
-  constructor(d: SceneData, cx: number, cz: number, r: number, count: number) {
+  // `max` pedestrians are created; setCount shows the first n of them.
+  constructor(d: SceneData, cx: number, cz: number, r: number, max: number, count: number) {
     for (const st of d.streets) for (let i = 1; i < st.pts.length; i++) {
       const a = new THREE.Vector3(st.pts[i - 1][0], st.pts[i - 1][1], st.pts[i - 1][2]), b = new THREE.Vector3(st.pts[i][0], st.pts[i][1], st.pts[i][2]);
       const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2, len = Math.hypot(b.x - a.x, b.z - a.z);
       if (len > 4 && Math.hypot(mx - cx, mz - cz) < r) this.segs.push({ a, b, len, off: st.c === 1 ? 9 : 6 });
     }
-    const n = this.segs.length ? count : 0;
+    const n = this.segs.length ? max : 0;
     for (let k = 0; k < n; k++) this.peds.push(this.spawn());
     const cols = [0xffd9a8, 0xffb454, 0xf2e3c9, 0xe8a87c, 0xffc978].map(c => new THREE.Color(c));
     this.mesh = new THREE.InstancedMesh(pedGeometry(), new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }), Math.max(1, n));
-    this.mesh.count = n; this.mesh.frustumCulled = false;
+    this.mesh.frustumCulled = false;
     for (let k = 0; k < n; k++) this.mesh.setColorAt(k, cols[k % cols.length]);
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
     this.mesh.userData = { pick: 'ped' };
     this.group.add(this.mesh);
-    this.update(0);
+    this.setCount(count);
   }
+  private shown = 0;
+  setCount(n: number) { this.shown = Math.min(n, this.peds.length); this.mesh.count = this.shown; this.update(0); }
   private spawn(): Ped {
     const s = Math.floor(this.rnd() * this.segs.length);
     return { s, d: this.rnd() * this.segs[s].len, dir: this.rnd() < 0.5 ? 1 : -1, v: 1.1 + this.rnd() * 0.5, side: this.rnd() < 0.5 ? 1 : -1 };
   }
-  get count() { return this.peds.length; }
+  get count() { return this.shown; }
   update(dt: number) {
     const m = this.mesh, dm = this.dummy;
-    for (let k = 0; k < this.peds.length; k++) {
+    for (let k = 0; k < this.shown; k++) {
       const p = this.peds[k];
       p.d += p.dir * p.v * dt;
       let g = this.segs[p.s];

@@ -81,6 +81,15 @@
 </div>
 <p id="hint">Dra för att vrida · högerklicka och dra för att flytta · scrolla för att zooma · dubbelklicka för att flyga dit</p>
 
+<div id="timebar" role="group" aria-label="Tid i modellen">
+  <svg class="tic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
+  <span class="tclock"><b id="tVal">--:--</b><small id="tState">Nu</small></span>
+  <span class="tslide"><input id="tSlider" type="range" min="0" max="1439" step="5" value="720" aria-label="Välj tid på dygnet">
+    <span class="tticks" aria-hidden="true"><i>00</i><i>06</i><i>12</i><i>18</i><i>24</i></span></span>
+  <span id="tSun" class="tsun">Sol</span>
+  <button type="button" id="tPlay" aria-pressed="false" title="Spela upp dygnet" aria-label="Spela upp dygnet"></button>
+  <button type="button" id="tLive" aria-pressed="true" title="Tillbaka till just nu, med realtidsdata">Nu</button>
+</div>
 <div id="legend" aria-label="Teckenförklaring för datans ursprung">
   <span><i class="dot measured"></i>Öppna data</span>
   <span><i class="dot derived"></i>Beräknad</span>
