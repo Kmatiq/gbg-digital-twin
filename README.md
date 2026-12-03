@@ -47,7 +47,7 @@ Knappen **Datakällor** (på telefon under **Visning**) visar alla öppna datak�
 
 ## Etapp 3, trafik
 
-- **Trafikmätningar i realtid** från Trafikverket: 26 mätstationer längs E45 och i Götatunneln visas som turkosa staplar i lagret Gator. Stapelns höjd visar fordon per timme. Data uppdateras varannan minut.
+- **Trafikmätningar i realtid** från Trafikverket: 26 mätstationer längs E45 och i Götatunneln visas som turkosa staplar med antalet fordon i ett eget lager, Trafikmätningar, som kan döljas. Klicka på en stapel för körriktningar, hastighet och mättid. Data uppdateras varannan minut.
 - **Kungsportsplatsen:** en kameravy och en panel med fordon, spårvagnar och gående per timme. Panelen öppnas av sig själv när man zoomar in på korsningen. Det finns inga öppna mätningar av själva korsningen, så siffrorna är simulerade och märks så. Den närmaste verkliga mätningen visas som jämförelse.
 - **Mellanserver:** `proxy/worker.js` (Cloudflare Worker) håller API-nycklarna. Se [proxy/README.md](proxy/README.md).
 - **Vägmärken från Mapillary:** cirka 380 skyltar i lagret Gator, igenkända automatiskt i gatubilder. De står på stolpar i verklig storlek och vänds åt det håll de står. Skyltar på samma stolpe staplas, och dubbletter tas bort. Varningsmärken, väjningsplikt, stopp och parkeringsförbud använder de svenska officiella ritningarna. Huvudled, hastighet, parkering och tilläggstavlor ritas i svensk utformning. Text på skyltarna kan inte läsas av och visas inte. När man zoomar ut växer skyltarna upp till dubbel storlek för att synas. De märks Beräknad.

@@ -353,7 +353,7 @@ document.querySelectorAll<HTMLButtonElement>('[data-cam]').forEach(b => b.onclic
   tween = camFor(b.dataset.cam!, b.dataset.cam === 'kp' ? 0 : state.explode);
   // Street-level view: pull the layers together so streets, cars and buildings line up.
   if (b.dataset.cam === 'kp') { const ex = $<HTMLInputElement>('explode'); ex.value = '0'; ex.dispatchEvent(new Event('input')); }
-  if (b.dataset.cam === 'kp' && sd) { if (state.focus && state.focus !== 'trafik' && state.focus !== 'vagar') { state.focus = null; sync(); } clearPick(); showInfo(junction(), null); }
+  if (b.dataset.cam === 'kp' && sd) { if (state.focus && !['trafik', 'vagar', 'matning'].includes(state.focus)) { state.focus = null; sync(); } clearPick(); showInfo(junction(), null); }
   if (mq.matches) setSettings(false);
 });
 controls.addEventListener('start', () => { tween = null; document.body.classList.add('moved'); });
@@ -427,7 +427,7 @@ let weather: Weather | null = null;
 // Number on top of each traffic measurement bar (vehicles per hour, Trafikverket).
 function refreshFlowLabels() {
   for (let i = LABELS.length - 1; i >= 0; i--) if (LABELS[i].k === 'flow') { LABELS[i].el.remove(); LABELS.splice(i, 1); }
-  for (const f of live!.sites) addLabel({ t: `${f.flow.toLocaleString('sv-SE')} fordon/h${f.tunnel ? ' i tunneln' : ''}`, x: f.x, y: f.y + barHeight(f.flow) + 3, z: f.z, g: 'vagar', k: 'flow', lv: 1, prio: 2 });
+  for (const f of live!.sites) addLabel({ t: `${f.flow.toLocaleString('sv-SE')} fordon/h${f.tunnel ? ' i tunneln' : ''}`, x: f.x, y: f.y + barHeight(f.flow) + 3, z: f.z, g: 'matning', k: 'flow', lv: 1, prio: 2 });
   LABELS.sort((a, b) => a.prio - b.prio);
 }
 function refreshWeatherLabels() {
@@ -803,10 +803,10 @@ async function load() {
   G.trafik.add(traffic.group);
   peds = new Pedestrians(sd, JUNCTION.x, JUNCTION.z, 230, Math.max(20, Math.min(160, Math.round(pedsPerHour() / 18))));
   G.trafik.add(peds.group);
-  // Live traffic measurements (Trafikverket) belong to the open-data street layer.
+  // Live traffic measurements (Trafikverket) are their own layer, so they can be hidden without the streets.
   live = new LiveFlow(sd, terrain);
-  G.vagar.add(live.group, junctionRing());
-  live.onUpdate = () => { refreshFlowLabels(); if (dimmed.vagar) { dimmed.vagar = false; applyDim(G.vagar, true); dimmed.vagar = true; } if (current?.eyebrow === 'Korsning') showInfo(junction(), null, true); };
+  G.matning.add(live.group); G.vagar.add(junctionRing());
+  live.onUpdate = () => { refreshFlowLabels(); if (dimmed.matning) { dimmed.matning = false; applyDim(G.matning, true); dimmed.matning = true; } if (current?.eyebrow === 'Korsning') showInfo(junction(), null, true); };
   live.refresh();
   setInterval(() => { if (!document.hidden) live!.refresh(); }, 2 * 60 * 1000);
   // Traffic signs recognised in street-level images (Mapillary).

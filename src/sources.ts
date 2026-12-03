@@ -76,8 +76,8 @@ export const SOURCES: Source[] = [
   },
   {
     name: 'Trafikflöden', owner: 'Trafikverket', prov: 'measured', live: true, status: 'flow',
-    use: 'Uppmätt antal fordon per timme och hastighet vid 26 mätstationer längs E45 och i Götatunneln. Visas som turkosa staplar, och den närmaste mätningen visas vid Kungsportsplatsen.',
-    layers: 'Gator, panelen för Kungsportsplatsen', fetch: 'Hämtas varannan minut via appens mellanserver, som håller API-nyckeln. Trafikverket uppdaterar varje minut.',
+    use: 'Uppmätt antal fordon per timme och hastighet vid 26 mätstationer längs E45 och i Götatunneln. Visas som turkosa staplar med antalet fordon, och den närmaste mätningen visas vid Kungsportsplatsen.',
+    layers: 'Trafikmätningar, panelen för Kungsportsplatsen', fetch: 'Hämtas varannan minut via appens mellanserver, som håller API-nyckeln. Trafikverket uppdaterar varje minut.',
     licence: CC0, url: 'https://www.trafikverket.se/e-tjanster/trafikverkets-oppna-api-for-trafikinformation/', more: ['Trafikverkets dataportal', 'https://data.trafikverket.se/'],
     note: 'Trafikverket mäter bara på statliga vägar. I stadens egna gator finns inga öppna mätningar.'
   },

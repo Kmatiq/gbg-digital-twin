@@ -43,8 +43,14 @@ export const LAYERS: Record<string, LayerDef> = {
   trafik: {
     name: 'Biltrafik', short: 'Biltrafik', c: '#ffb454', prov: 'simulated', off: 180,
     icon: 'M5 16V11l2-5h10l2 5v5M3 16h18v2H3zM7 16v2M17 16v2M5 11h14M8 13.5h.01M16 13.5h.01',
-    text: 'Visar hur biltrafiken kan se ut på stadens gatunät. Bilarna och antalet fordon är simulerade utifrån en typisk dygnsprofil, eftersom det saknas öppna mätningar för området. Gatunätet, körriktningarna och hastighetsgränserna är verkliga. Verkliga trafikmätningar från Trafikverket finns i lagret Gator.',
+    text: 'Visar hur biltrafiken kan se ut på stadens gatunät. Bilarna och antalet fordon är simulerade utifrån en typisk dygnsprofil, eftersom det saknas öppna mätningar för området. Gatunätet, körriktningarna och hastighetsgränserna är verkliga. Verkliga trafikmätningar från Trafikverket finns i lagret Trafikmätningar.',
     src: 'Gatunät, körriktning och hastighetsgräns: OpenStreetMap (ODbL). Fordonen och trafikmängderna är simulerade.'
+  },
+  matning: {
+    name: 'Trafikmätningar', short: 'Trafikmätningar', c: '#4fd1c5', prov: 'measured', off: 180,
+    icon: 'M4 20h16M7 16v-5M12 16V5M17 16V9',
+    text: 'Trafikverkets mätstationer längs E45 och i Götatunneln. Varje stapel är en mätstation, och höjden och siffran visar hur många fordon som passerar per timme just nu. Stationerna i Götatunneln mäter nere i tunneln men visas på markytan ovanför. Tryck på en stapel för att se körriktningar, hastighet och mättid.',
+    src: 'Trafikverkets öppna API, trafikflöden (CC0). Hämtas varannan minut via appens mellanserver. Trafikverket uppdaterar varje minut.'
   },
   hus: {
     name: 'Byggnader', short: 'Byggnader', c: '#a9c1d2', prov: 'measured', off: 260,
@@ -56,9 +62,9 @@ export const LAYERS: Record<string, LayerDef> = {
   vagar: {
     name: 'Gator och trafikanordningar', short: 'Gator', c: '#7e93a6', prov: 'measured', off: 180,
     icon: 'M8 3L5 21M16 3l3 18M12 4v2M12 10v3M12 17v3',
-    text: 'Gatunätet med kantsten, spårvagnsspår, trafiksignaler, vägmärken och gatubelysning. Vägmärkena har känts igen automatiskt i gatubilder från Mapillary och visas med sin symbol. De turkosa staplarna är Trafikverkets mätstationer, och höjden visar hur många fordon som passerar per timme just nu. Tryck på en gata eller en mätstation för att se mer.',
-    src: 'Gator och signaler: OpenStreetMap (ODbL). Vägmärken: Mapillary, igenkända i gatubilder (CC BY-SA 4.0). Kantsten, spår, plattformar och belysningsstolpar: Göteborgs Stads baskarta (CC0). Trafikflöden: Trafikverket, uppdateras varannan minut (CC0).',
-    chips: [['#4fd1c5', 'Trafikmätning'], ['#e6edf2', 'Kantsten'], ['#6ec0ff', 'Spår'], ['#3ddc97', 'Signal'], ['#d8362f', 'Stopp och väjning'], ['#ffd27a', 'Belysning']]
+    text: 'Gatunätet med kantsten, spårvagnsspår, trafiksignaler, vägmärken och gatubelysning. Vägmärkena har känts igen automatiskt i gatubilder från Mapillary och visas med sin symbol. Tryck på en gata för att se mer.',
+    src: 'Gator och signaler: OpenStreetMap (ODbL). Vägmärken: Mapillary, igenkända i gatubilder (CC BY-SA 4.0). Kantsten, spår, plattformar och belysningsstolpar: Göteborgs Stads baskarta (CC0).',
+    chips: [['#e6edf2', 'Kantsten'], ['#6ec0ff', 'Spår'], ['#3ddc97', 'Signal'], ['#d8362f', 'Stopp och väjning'], ['#ffd27a', 'Belysning']]
   },
   mark: {
     name: 'Mark, parker och vatten', short: 'Mark och vatten', c: '#4a9a80', prov: 'measured', off: 100,
@@ -95,7 +101,7 @@ export const LAYERS: Record<string, LayerDef> = {
   }
 };
 
-export const ORDER = ['vader', 'kollektiv', 'trafik', 'hus', 'vagar', 'mark', 'ledn', 'tunnlar', 'jord', 'berg'] as const;
+export const ORDER = ['vader', 'kollektiv', 'trafik', 'matning', 'hus', 'vagar', 'mark', 'ledn', 'tunnlar', 'jord', 'berg'] as const;
 export type LayerKey = typeof ORDER[number];
 
 export const icon = (k: string, size = 20) =>
