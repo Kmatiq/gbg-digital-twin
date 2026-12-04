@@ -57,7 +57,7 @@ export const LAYERS: Record<string, LayerDef> = {
     icon: 'M4 21V8l6-4v17M10 21V10h10v11M3 21h18M13 13h1M17 13h1M13 17h1M17 17h1M6.5 11h1M6.5 15h1',
     text: 'Byggnadernas utbredning och höjd. Höjden är beräknad som uppmätt takhöjd minus markhöjd. Hus med flera takhöjder delas upp efter baskartans takkonturer, och hus med taktyp i OpenStreetMap får sadeltak, valmat tak eller liknande. Övriga tak visas platta. Tryck på en byggnad för att se uppgifter om den.',
     src: 'Utbredning, taktyp och takfärg: OpenStreetMap (ODbL). Takhöjd och takdelar: Göteborgs Stads baskarta (CC0). Takens utseende: Göteborgs Stads ortofoto 2021 (CC0). Markhöjd: Göteborgs Stads höjdmodell 2022 (CC0).',
-    chips: [['#daccac', 'Landmärke'], ['#ccc9c3', 'Höjd beräknad'], ['#a6a8aa', 'Höjd saknas']]
+    chips: [['#f0e0bc', 'Landmärke'], ['#ece9e1', 'Höjd beräknad'], ['#c6c6c4', 'Höjd saknas'], ['#b2624a', 'Fasad från OSM']]
   },
   vagar: {
     name: 'Gator och trafikanordningar', short: 'Gator', c: '#7e93a6', prov: 'measured', off: 180,

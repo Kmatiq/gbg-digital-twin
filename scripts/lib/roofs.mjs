@@ -182,3 +182,14 @@ export function roofColour(tags, base) {
   if (!c) return null;
   return c.map((v, i) => Math.round(v * 0.75 + base[i] * 0.25));
 }
+
+// Facade colour from OSM building:colour / building:material, or null when not mapped.
+const FACADE_NAMED = { ...NAMED, grey: [184, 184, 182], gray: [184, 184, 182], white: [238, 236, 230], tan: [214, 186, 140], beige: [228, 210, 176], yellow: [234, 210, 120], cream: [240, 228, 196], orange: [224, 150, 90], pink: [228, 176, 166], brown: [150, 104, 76] };
+const FACADE_MATERIAL = { brick: [178, 98, 74], glass: [146, 176, 196], stone: [212, 198, 168], sandstone: [218, 196, 150], concrete: [194, 192, 186], metal: [172, 178, 184], wood: [176, 132, 92], plaster: null };
+export function facadeColour(tags) {
+  const col = (tags['building:colour'] || '').toLowerCase().trim();
+  const m = col.match(/^#([0-9a-f]{6})$/);
+  if (m) return [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16));
+  if (FACADE_NAMED[col]) return FACADE_NAMED[col];
+  return FACADE_MATERIAL[tags['building:material']] || null;
+}

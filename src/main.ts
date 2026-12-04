@@ -30,7 +30,7 @@ renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadow
 // Buildings and trees do not move: the shadow map is only redrawn when layers move or change.
 renderer.shadowMap.autoUpdate = false;
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0x8e9ca7, 4200, 9000);
+scene.fog = new THREE.Fog(0xb7cde0, 4200, 9000);
 const camera = new THREE.PerspectiveCamera(38, 1, 5, 120000);
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true; controls.dampingFactor = 0.08;
@@ -48,7 +48,7 @@ const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(-1100, 1
 sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096);
 Object.assign(sun.shadow.camera, { left: -1100, right: 1100, top: 1100, bottom: -1100, near: 200, far: 5200 });
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
-const grid = new THREE.GridHelper(6000, 60, 0xa3b0ba, 0x95a3ae);
+const grid = new THREE.GridHelper(6000, 60, 0xc3d3df, 0xb3c6d4);
 (grid.material as THREE.Material).transparent = true; (grid.material as THREE.Material).opacity = 0.5; scene.add(grid);
 
 // All layers live in `world`, whose y-scale is the vertical exaggeration.
@@ -865,8 +865,8 @@ async function load() {
   G.mark.add(buildMark(terrain), buildTrees(sd));
   orthoP.then(tex => {
     if (!tex) return;
-    withOrtho(bMesh!.material as THREE.MeshLambertMaterial, tex, half, 1.0);
-    G.mark.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && m.userData.pick === 'ground' && (m.material as THREE.Material).side === THREE.FrontSide) withOrtho(m.material as THREE.MeshLambertMaterial, tex, half, 1.0); });
+    withOrtho(bMesh!.material as THREE.MeshLambertMaterial, tex, half, 1.25);
+    G.mark.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && m.userData.pick === 'ground' && (m.material as THREE.Material).side === THREE.FrontSide) withOrtho(m.material as THREE.MeshLambertMaterial, tex, half, 1.25); });
     renderer.shadowMap.needsUpdate = true;
   });
   // Shadows: buildings and trees cast, the ground, streets and buildings receive.
@@ -957,7 +957,7 @@ load().catch(err => { console.error(err); $('loader').textContent = 'Kunde inte 
 // hidden because their data only exist for now.
 const pedCount = () => Math.max(6, Math.min(180, Math.round(pedsPerHour() / 18)));
 const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-const SKY_DAY = new THREE.Color(0xdbeaf6), SKY_NIGHT = new THREE.Color(0xb4c4dc), MOON = new THREE.Color(0xc8d4ea), SUN_WARM = new THREE.Color(0xffc58f), WHITE = new THREE.Color(0xffffff);
+const SKY_DAY = new THREE.Color(0xdbeaf6), SKY_NIGHT = new THREE.Color(0xb4c4dc), MOON = new THREE.Color(0xc8d4ea), SUN_WARM = new THREE.Color(0xffdcb4), WHITE = new THREE.Color(0xffffff);
 let sunNow = { alt: 30, az: 200 };
 function applySun() {
   const sp = sunPosition(modelTime.ms);
@@ -968,10 +968,10 @@ function applySun() {
   sun.position.set(Math.cos(a) * Math.sin(z) * D, Math.sin(a) * D, -Math.cos(a) * Math.cos(z) * D);
   // After sunset a faint cool light keeps the model readable (a demo must work at any time of day).
   const lit = smooth(-1, 9, sp.alt);
-  sun.intensity = 0.35 + 1.55 * lit;
+  sun.intensity = 0.45 + 1.85 * lit;
   sun.color.lerpColors(SUN_WARM, WHITE, smooth(3, 25, sp.alt)).lerp(MOON, 1 - lit);
   const day = smooth(-8, 6, sp.alt);
-  hemi.intensity = 2.2 - 0.5 * day; hemi.color.lerpColors(SKY_NIGHT, SKY_DAY, day);
+  hemi.intensity = 2.3 - 0.2 * day; hemi.color.lerpColors(SKY_NIGHT, SKY_DAY, day);
   renderer.shadowMap.needsUpdate = true;
 }
 // The slider track shows when the sun is up today (derived from the sun's position).

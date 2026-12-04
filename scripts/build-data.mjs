@@ -16,7 +16,7 @@ import { BBOX, ORIGIN, SIZE, RAW, OUT, wgsTo3007, sweref3006To3007, s3007ToWgs }
 import { readLayer, readShp } from './lib/shp.mjs';
 import { loadOsm, areas } from './lib/osm.mjs';
 import { writeGlb, MeshBuilder } from './lib/glb.mjs';
-import { footprintMP, roofOutlines, steppedParts, pitchedRoof, crossings, roofColour, ROOF_SHAPES } from './lib/roofs.mjs';
+import { footprintMP, roofOutlines, steppedParts, pitchedRoof, crossings, roofColour, facadeColour, ROOF_SHAPES } from './lib/roofs.mjs';
 
 fs.mkdirSync(OUT, { recursive: true });
 const t0 = Date.now();
@@ -227,7 +227,7 @@ log('roof outlines (closed)', outlines.length);
 
 // ---------------------------------------------------------------- buildings
 const COL = {
-  building: [204, 201, 195], landmark: [218, 204, 172], estimated: [166, 168, 170], part: [210, 207, 201]
+  building: [236, 233, 225], landmark: [240, 224, 188], estimated: [198, 198, 196], part: [236, 233, 225]
 };
 const LANDMARKS = new Map([
   ['w26251811', 'Nordstan'], ['w40330178', 'Stora Teatern'], ['w44697495', 'Kronhuset'], ['w45408372', 'Palmhuset'],
@@ -280,7 +280,7 @@ for (const a of bAreas) {
   if (parts) { stats.stepped = (stats.stepped || 0) + 1; top = Math.max(...parts.map(p => p.z)); }
   if (pitched) { stats.pitched = (stats.pitched || 0) + 1; top = eave + pitched.h; }
   buildings.push({ id: a.id, name, addr, year, levels: lv > 0 ? lv : null, kind: a.tags.building, outer, inner, ground, top, eave, src, area, landmark: LANDMARKS.has(a.id),
-    parts, pitched, roofShape: pitched ? a.tags['roof:shape'] : null, roofCol: roofColour(a.tags, COL.building) });
+    parts, pitched, roofShape: pitched ? a.tags['roof:shape'] : null, roofCol: roofColour(a.tags, COL.building), facade: facadeColour(a.tags) });
 }
 log('buildings', buildings.length, stats);
 
@@ -342,7 +342,8 @@ function prism(mb, outer, inner, base, zTop, col, roofCol) {
   const info = [];
   for (const b of buildings) {
     const triStart = mb.triangles;
-    const col = b.landmark ? COL.landmark : b.src === 'fallback' ? COL.estimated : COL.building;
+    const col = b.facade || (b.landmark ? COL.landmark : b.src === 'fallback' ? COL.estimated : COL.building);
+    if (b.facade) stats.facade = (stats.facade || 0) + 1;
     const base = b.ground - 2;
     const roofCol = b.roofCol || col.map(v => Math.min(255, Math.round(v * 1.06)));
     if (b.parts) for (const part of b.parts) for (const poly of part.mp) prism(mb, [poly[0]], poly.slice(1), base, () => part.z, col, roofCol);
@@ -353,10 +354,11 @@ function prism(mb, outer, inner, base, zTop, col, roofCol) {
     } else prism(mb, b.outer, b.inner, base, () => b.top, col, roofCol);
     const c = b.outer[0].reduce((s, p) => [s[0] + p[0], s[1] + p[1]], [0, 0]).map(v => v / b.outer[0].length);
     info.push([b.id, b.name, r1(b.top - b.ground), r1(b.ground), b.src, triStart, mb.triangles - triStart, r1(lx(c[0])), r1(lz(c[1])), b.kind, Math.round(b.area), b.addr, b.year, b.levels, r1(b.top),
-      b.parts ? b.parts.length : null, b.parts ? r1(Math.min(...b.parts.map(p => p.z))) : null, b.roofShape, b.pitched ? r1(b.pitched.h) : null, b.pitched ? b.pitched.tagged : null]);
+      b.parts ? b.parts.length : null, b.parts ? r1(Math.min(...b.parts.map(p => p.z))) : null, b.roofShape, b.pitched ? r1(b.pitched.h) : null, b.pitched ? b.pitched.tagged : null, !!b.facade]);
   }
   const size = writeGlb(OUT + 'buildings.glb', [mb.build()]);
-  fs.writeFileSync(OUT + 'buildings.json', JSON.stringify({ fields: ['id', 'name', 'height', 'ground', 'src', 'triStart', 'triCount', 'x', 'z', 'kind', 'area', 'addr', 'year', 'levels', 'top', 'parts', 'lowTop', 'roofShape', 'roofHeight', 'roofTagged'], rows: info }));
+  fs.writeFileSync(OUT + 'buildings.json', JSON.stringify({ fields: ['id', 'name', 'height', 'ground', 'src', 'triStart', 'triCount', 'x', 'z', 'kind', 'area', 'addr', 'year', 'levels', 'top', 'parts', 'lowTop', 'roofShape', 'roofHeight', 'roofTagged', 'facade'], rows: info }));
+  log('facades from OSM', stats.facade || 0);
   log('buildings.glb', (size / 1e6).toFixed(2), 'MB', mb.triangles, 'triangles');
 }
 

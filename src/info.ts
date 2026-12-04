@@ -7,7 +7,7 @@ export interface Info { eyebrow?: string; title: string; sub?: string; prov: Pro
 export interface BInfo {
   id: string; name: string | null; height: number; ground: number; src: string; triStart: number; triCount: number;
   x: number; z: number; kind: string; area: number; addr: string | null; year: string | null; levels: number | null; top: number;
-  parts: number | null; lowTop: number | null; roofShape: string | null; roofHeight: number | null; roofTagged: boolean | null;
+  parts: number | null; lowTop: number | null; roofShape: string | null; roofHeight: number | null; roofTagged: boolean | null; facade: boolean | null;
 }
 
 const nf = (v: number, d = 1) => v.toLocaleString('sv-SE', { maximumFractionDigits: d, minimumFractionDigits: d });
@@ -38,6 +38,7 @@ export function buildingInfo(b: BInfo): Info {
   if (b.parts) rows.push(['Tak', `${b.parts} nivåer, uppmätta`, 'measured']);
   else if (shape) rows.push(['Tak', shape, 'measured']);
   if (b.year) rows.push(['Byggår', b.year, 'measured']);
+  if (b.facade) rows.push(['Fasad', 'Färg eller material från OpenStreetMap', 'measured']);
   const roofDetails: Row[] = [];
   if (b.parts && b.lowTop != null) roofDetails.push(['Lägsta takdelen', `+${nf(b.lowTop)} m ö.h.`, 'measured']);
   if (shape && b.roofHeight != null) roofDetails.push(['Takets höjd', `${nf(b.roofHeight)} m${b.roofTagged ? '' : ', uppskattad'}`, b.roofTagged ? 'measured' : 'simulated']);

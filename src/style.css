@@ -2,7 +2,7 @@
    Phone: compact header, info card above a horizontally scrolling layer bar at the bottom. */
 :root{
   /* Light theme: a bright model-table look that reads well on a projector and a laptop. */
-  --bg:#93a1ac;
+  --bg:#a9c4dc;
   --surface:rgba(255,255,255,.93);
   --surface-2:rgba(243,246,248,.97);
   --line:rgba(20,50,70,.13);
@@ -24,7 +24,7 @@
   color-scheme:light;
 }
 *{box-sizing:border-box}
-html,body{height:100%;margin:0;background:radial-gradient(ellipse 90% 80% at 50% 42%,#c3ccd3 0%,#93a1ac 55%,#64727e 100%) fixed var(--bg);color:var(--text);font-family:var(--font-body);font-size:14px;overflow:hidden;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;background:linear-gradient(180deg,#7fa6c9 0%,#a9c4dc 45%,#cfdce6 100%) fixed var(--bg);color:var(--text);font-family:var(--font-body);font-size:14px;overflow:hidden;-webkit-tap-highlight-color:transparent}
 button{font:inherit;color:inherit;cursor:pointer}
 button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 h1,h2,h3{margin:0}
