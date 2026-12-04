@@ -52,7 +52,7 @@ API-nycklarna ligger som hemligheter i en Cloudflare Worker (`proxy/worker.js`).
 - **Takformer** (`scripts/lib/roofs.mjs`):
   - *Takdelar på olika höjd.* Baskartans slutna takkonturer (642 st i området) skär fotavtrycket i delar. Varje del får konturens uppmätta medianhöjd. Om konturer ligger i varandra vinner den minsta. Nivåer som skiljer mindre än 1,5 m slås ihop, och delar under 2 % av fotavtrycket räknas som brus. Det ger 31 hus med flera takhöjder, till exempel Nordstan, Centralhuset och Clarion Hotel Post.
   - *Lutande tak.* Hus med `roof:shape` i OSM ritas med motsvarande takform på en orienterad rektangel kring fotavtrycket: sadeltak, valmat, halvvalmat, mansard, pyramid och pulpet. Det gäller 33 hus. Takets höjd tas från `roof:height` eller `roof:levels` × 2,6 m. Saknas båda antas 35° taklutning, högst 8 m, och höjden märks som uppskattad.
-  - *Takfärg* kommer från `roof:colour` eller `roof:material` i OSM, nedtonad för det mörka temat.
+  - *Takfärg* kommer från `roof:colour` eller `roof:material` i OSM, blandad med husens grundfärg så att den inte sticker ut.
   - Övriga tak visas platta. Öppna data om takens lutning saknas för resten av husen, se nedan.
 - **Ytmodell för riktiga takformer, utredd 4 december 2026:**
   - Göteborgs Stads höjdmodell visar bara markytan.

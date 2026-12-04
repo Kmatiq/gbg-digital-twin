@@ -227,7 +227,7 @@ log('roof outlines (closed)', outlines.length);
 
 // ---------------------------------------------------------------- buildings
 const COL = {
-  building: [170, 190, 206], landmark: [214, 190, 132], estimated: [140, 150, 162], part: [184, 200, 214]
+  building: [214, 220, 226], landmark: [224, 198, 140], estimated: [166, 173, 181], part: [220, 226, 232]
 };
 const LANDMARKS = new Map([
   ['w26251811', 'Nordstan'], ['w40330178', 'Stora Teatern'], ['w44697495', 'Kronhuset'], ['w45408372', 'Palmhuset'],
@@ -362,7 +362,7 @@ function prism(mb, outer, inner, base, zTop, col, roofCol) {
 
 // ---------------------------------------------------------------- roads (OSM centrelines -> ribbons)
 const ROAD_W = { motorway: 16, trunk: 14, primary: 13, secondary: 11, tertiary: 9, unclassified: 7, residential: 7, living_street: 6, service: 4.5, pedestrian: 6, footway: 2.4, cycleway: 2.4, path: 2, steps: 2.4, motorway_link: 7, trunk_link: 7, primary_link: 7, secondary_link: 7, tertiary_link: 7 };
-const ROAD_COL = { major: [40, 50, 60], minor: [52, 62, 72], ped: [92, 100, 108], tram: [70, 90, 110] };
+const ROAD_COL = { major: [112, 118, 125], minor: [130, 136, 142], ped: [196, 190, 178], tram: [118, 132, 148] };
 const roadClass = h => ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'motorway_link', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link'].includes(h) ? 'major' : ['pedestrian', 'footway', 'cycleway', 'path', 'steps'].includes(h) ? 'ped' : 'minor';
 const roadWays = [...osm.ways.values()].filter(w => ROAD_W[w.tags.highway] && w.tags.area !== 'yes');
 const tunnelWays = []; const roadLines = []; // roadLines used for simulated utilities

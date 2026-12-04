@@ -105,19 +105,19 @@ function solid(geo: THREE.BufferGeometry, capColor: THREE.ColorRepresentation, p
 }
 
 const LC_COL: Record<number, THREE.Color> = {
-  0: new THREE.Color(0x2c3e48), // paved / built
-  1: new THREE.Color(0x2f7a58), // green
-  2: new THREE.Color(0x0e3a52), // river bed
-  3: new THREE.Color(0x3a3a40), // rail
-  4: new THREE.Color(0x46535c)  // square
+  0: new THREE.Color(0xc3cacf), // paved / built
+  1: new THREE.Color(0x93c48a), // green
+  2: new THREE.Color(0x5f93b5), // river bed
+  3: new THREE.Color(0xa8a6a2), // rail
+  4: new THREE.Color(0xd6d2ca)  // square
 };
 
 export function buildMark(t: Terrain): THREE.Group {
   const grp = new THREE.Group();
   const n = t.n;
   const geo = block(n, t.half, (i, j) => t.h[j * n + i], (i, j) => t.h[j * n + i] - FILL,
-    (i, j) => LC_COL[t.lc[j * n + i]] ?? LC_COL[0], new THREE.Color(0x6b6a60));
-  grp.add(solid(geo, 0x3d3a33, 'ground'));
+    (i, j) => LC_COL[t.lc[j * n + i]] ?? LC_COL[0], new THREE.Color(0x9a9585));
+  grp.add(solid(geo, 0x6d6858, 'ground'));
   // Water surface over water cells
   const pos: number[] = []; const s = t.step, h = t.half, W = 2;
   for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) {
@@ -126,7 +126,7 @@ export function buildMark(t: Terrain): THREE.Group {
     pos.push(x0, y, z0, x0, y, z1, x1, y, z0, x1, y, z0, x0, y, z1, x1, y, z1);
   }
   const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); wg.computeVertexNormals();
-  const water = new THREE.Mesh(wg, new THREE.MeshPhongMaterial({ color: 0x1d7fb4, transparent: true, opacity: 0.72, shininess: 90, specular: 0x88ccff, depthWrite: false }));
+  const water = new THREE.Mesh(wg, new THREE.MeshPhongMaterial({ color: 0x4a9fd6, transparent: true, opacity: 0.8, shininess: 90, specular: 0xbfe4ff, depthWrite: false }));
   water.renderOrder = 2; water.userData.pick = 'water';
   grp.add(water);
   return grp;
@@ -161,9 +161,9 @@ function polylineSegments(lines: number[][], color: number, opacity = 1): THREE.
 
 export function buildStreetFurniture(d: SceneData): THREE.Group {
   const grp = new THREE.Group();
-  grp.add(polylineSegments(d.lines.curb, 0xe6edf2, 0.55));
-  grp.add(polylineSegments(d.lines.track, 0x6ec0ff, 0.9));
-  grp.add(polylineSegments(d.lines.platform, 0xc9d6e0, 0.7));
+  grp.add(polylineSegments(d.lines.curb, 0x7d8a94, 0.5));
+  grp.add(polylineSegments(d.lines.track, 0x3a7fc0, 0.9));
+  grp.add(polylineSegments(d.lines.platform, 0x8f9ba5, 0.7));
   const dummy = new THREE.Object3D();
   // Street lights (baskarta)
   const lamps = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.15, 7, 5), lambert(0x9fb0bd), d.lamps.length);
@@ -268,9 +268,9 @@ export function buildGeology(d: SceneData, t: Terrain): { jord: THREE.Group; ber
   const bedrockAt = (x: number, z: number) => groundSmooth(x, z) - depthAt(x, z);
   const rockTop = (i: number, j: number) => Math.min(bedrockAt(X(i), Z(j)), jordTop(i, j) - 0.3);
   const soilCol = (i: number, j: number) => { const c = g.soil[j * N + i]; return (c >= 0 && SOIL_COL[g.soilClasses[c]]) || SOIL_COL['Postglacial lera']; };
-  const jordGeo = block(N, half, jordTop, rockTop, soilCol, new THREE.Color(0x7d91a3), new THREE.Color(0x5b6876));
-  const rockCol = new THREE.Color(0x6e7488);
-  const bergGeo = block(N, half, rockTop, () => BASE, () => rockCol, new THREE.Color(0x60667a), new THREE.Color(0x3b3f4c));
+  const jordGeo = block(N, half, jordTop, rockTop, soilCol, new THREE.Color(0xa3b4c3), new THREE.Color(0x7e8b98));
+  const rockCol = new THREE.Color(0x8e8a94);
+  const bergGeo = block(N, half, rockTop, () => BASE, () => rockCol, new THREE.Color(0x8a8590), new THREE.Color(0x605c66));
   const soilAt = (x: number, z: number) => { const i = Math.round((x + half) / step), j = Math.round((z + half) / step); const c = g.soil[Math.max(0, Math.min(N - 1, j)) * N + Math.max(0, Math.min(N - 1, i))]; return c >= 0 ? g.soilClasses[c] : null; };
   return { jord: solid(jordGeo, 0x56626e, 'soil'), berg: solid(bergGeo, 0x3e4250, 'rock'), bedrockAt, depthAt, soilAt };
 }

@@ -24,12 +24,12 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 // Sharp screens render at up to 1.5x; lowered further if the frame rate drops (see adaptQuality).
 let pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
 renderer.setPixelRatio(pixelRatio);
-renderer.setClearColor(0x07121b);
+renderer.setClearColor(0xdce5eb);
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 // Buildings and trees do not move: the shadow map is only redrawn when layers move or change.
 renderer.shadowMap.autoUpdate = false;
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0x07121b, 4200, 9000);
+scene.fog = new THREE.Fog(0xdce5eb, 4200, 9000);
 const camera = new THREE.PerspectiveCamera(38, 1, 5, 120000);
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true; controls.dampingFactor = 0.08;
@@ -40,14 +40,14 @@ controls.zoomToCursor = true; // the scroll wheel zooms towards the point under 
 controls.panSpeed = 1.2;
 controls.autoRotateSpeed = 0.6;
 
-const hemi = new THREE.HemisphereLight(0xbfdcf2, 0x0b1a24, 1.6); scene.add(hemi);
+const hemi = new THREE.HemisphereLight(0xdbeaf6, 0xb0b6b8, 1.6); scene.add(hemi);
 // The sun stands where it really does over Gothenburg at the model time (see applySun).
 const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(-1100, 1250, 950); scene.add(sun);
 // Soft shadows from the buildings and trees give the city depth. One map covers the whole block.
 sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096);
 Object.assign(sun.shadow.camera, { left: -1100, right: 1100, top: 1100, bottom: -1100, near: 200, far: 5200 });
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
-const grid = new THREE.GridHelper(6000, 60, 0x1d4a5c, 0x0f2a3a);
+const grid = new THREE.GridHelper(6000, 60, 0xa9bac6, 0xc4d1da);
 (grid.material as THREE.Material).transparent = true; (grid.material as THREE.Material).opacity = 0.5; scene.add(grid);
 
 // All layers live in `world`, whose y-scale is the vertical exaggeration.
@@ -863,7 +863,7 @@ async function load() {
   bMesh.castShadow = bMesh.receiveShadow = true; rMesh.receiveShadow = true;
   G.mark.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh) return; m.receiveShadow = true; if (m.userData.pick === 'tree') m.castShadow = true; });
   // Thin dark edges make the building volumes read like an architectural model.
-  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(bMesh.geometry, 28), new THREE.LineBasicMaterial({ color: 0x1c2b38, transparent: true, opacity: 0.55 }));
+  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(bMesh.geometry, 28), new THREE.LineBasicMaterial({ color: 0x3e4e5a, transparent: true, opacity: 0.35 }));
   edges.position.copy(bMesh.position); edges.quaternion.copy(bMesh.quaternion); edges.scale.copy(bMesh.scale);
   bMesh.parent!.add(edges);
   G.ledn.add(buildUtilities(sd));
@@ -947,7 +947,7 @@ load().catch(err => { console.error(err); $('loader').textContent = 'Kunde inte 
 // hidden because their data only exist for now.
 const pedCount = () => Math.max(6, Math.min(180, Math.round(pedsPerHour() / 18)));
 const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-const SKY_DAY = new THREE.Color(0xbfdcf2), SKY_NIGHT = new THREE.Color(0x7d98c4), SUN_WARM = new THREE.Color(0xffc58f), WHITE = new THREE.Color(0xffffff);
+const SKY_DAY = new THREE.Color(0xdbeaf6), SKY_NIGHT = new THREE.Color(0xb4c4dc), MOON = new THREE.Color(0xc8d4ea), SUN_WARM = new THREE.Color(0xffc58f), WHITE = new THREE.Color(0xffffff);
 let sunNow = { alt: 30, az: 200 };
 function applySun() {
   const sp = sunPosition(modelTime.ms);
@@ -956,10 +956,12 @@ function applySun() {
   // Below about 6 degrees the shadows would cover the whole city; the light keeps the true direction.
   const a = Math.max(sp.alt, 6) * Math.PI / 180, z = sp.az * Math.PI / 180, D = 2200;
   sun.position.set(Math.cos(a) * Math.sin(z) * D, Math.sin(a) * D, -Math.cos(a) * Math.cos(z) * D);
-  sun.intensity = 1.9 * smooth(-1, 9, sp.alt);
-  sun.color.lerpColors(SUN_WARM, WHITE, smooth(3, 25, sp.alt));
+  // After sunset a faint cool light keeps the model readable (a demo must work at any time of day).
+  const lit = smooth(-1, 9, sp.alt);
+  sun.intensity = 0.35 + 1.55 * lit;
+  sun.color.lerpColors(SUN_WARM, WHITE, smooth(3, 25, sp.alt)).lerp(MOON, 1 - lit);
   const day = smooth(-8, 6, sp.alt);
-  hemi.intensity = 1.4 + 0.3 * day; hemi.color.lerpColors(SKY_NIGHT, SKY_DAY, day);
+  hemi.intensity = 2.2 - 0.5 * day; hemi.color.lerpColors(SKY_NIGHT, SKY_DAY, day);
   renderer.shadowMap.needsUpdate = true;
 }
 // The slider track shows when the sun is up today (derived from the sun's position).
@@ -967,7 +969,7 @@ function paintDayTrack() {
   const stops: string[] = []; const midnight = modelTime.ms - modelTime.hour * 3600_000;
   for (let i = 0; i <= 48; i++) {
     const alt = sunPosition(midnight + i * 1800_000).alt, d = smooth(-8, 4, alt);
-    stops.push(`rgba(${Math.round(20 + 60 * d)},${Math.round(40 + 90 * d)},${Math.round(60 + 100 * d)},${(0.55 + 0.35 * d).toFixed(2)}) ${(i / 48 * 100).toFixed(1)}%`);
+    stops.push(`rgb(${Math.round(120 + 128 * d)},${Math.round(138 + 72 * d)},${Math.round(170 - 60 * d)}) ${(i / 48 * 100).toFixed(1)}%`);
   }
   $('tSlider').style.setProperty('--track', `linear-gradient(90deg,${stops.join(',')})`);
 }
@@ -1117,4 +1119,4 @@ function frame(now: number) {
 }
 requestAnimationFrame(frame);
 // Test hook: lets automated checks project scene positions to the screen.
-(window as unknown as { __twin: unknown }).__twin = { camera, controls, G, get sd() { return sd; }, get live() { return live; }, get transit() { return transit; }, get msigns() { return msigns; }, get traffic() { return traffic; } };
+(window as unknown as { __twin: unknown }).__twin = { camera, controls, G, get sd() { return sd; }, get live() { return live; }, get transit() { return transit; }, get msigns() { return msigns; }, get traffic() { return traffic; }, modelTime };

@@ -171,7 +171,7 @@ export function crossings(a, b, boundaries) {
   return ts.sort((x, y) => x - y);
 }
 
-// Roof colour from OSM roof:colour / roof:material, muted towards the base colour for the dark theme.
+// Roof colour from OSM roof:colour / roof:material, blended with the base colour so it does not stand out.
 const NAMED = { red: [170, 80, 70], brown: [140, 95, 70], darkred: [130, 60, 55], green: [110, 160, 135], grey: [140, 145, 150], gray: [140, 145, 150], darkgrey: [95, 100, 105], darkgray: [95, 100, 105], black: [60, 62, 66], white: [220, 222, 224], silver: [180, 184, 188], lightgrey: [190, 192, 195] };
 const MATERIAL = { copper: [112, 168, 146], glass: [150, 185, 210], metal: [140, 146, 152], roof_tiles: [168, 92, 72], tiles: [168, 92, 72], slate: [90, 96, 104], tar_paper: [80, 84, 90], concrete: [160, 160, 160] };
 export function roofColour(tags, base) {
