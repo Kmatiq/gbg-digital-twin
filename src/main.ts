@@ -11,6 +11,7 @@ import { SOURCES, SIMULATED } from './sources';
 import { LiveTransit, departureRows, POLL_S, clock, type Departure } from './transit';
 import { TOUR, type TourCam } from './tour';
 import { clock as modelTime, sunPosition, hhmmOf } from './clock';
+import { loadOrtho, withOrtho } from './ortho';
 import { visitors, parkInfo, type ParkData } from './park';
 import { Weather, fmtTime, fmtDay, REGION } from './weather';
 import { buildingInfo, roadInfo, utilInfo, tunnelInfo, stopInfo, SIGN, nf, type BInfo, type Info, type Row } from './info';
@@ -20,16 +21,16 @@ const DATA = import.meta.env.BASE_URL + 'data/';
 
 /* ---------- Renderer, camera, controls ---------- */
 const canvas = $<HTMLCanvasElement>('c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
 // Sharp screens render at up to 1.5x; lowered further if the frame rate drops (see adaptQuality).
 let pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
 renderer.setPixelRatio(pixelRatio);
-renderer.setClearColor(0xdce5eb);
+renderer.setClearColor(0x000000, 0); // the backdrop is a CSS gradient behind the canvas
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 // Buildings and trees do not move: the shadow map is only redrawn when layers move or change.
 renderer.shadowMap.autoUpdate = false;
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xdce5eb, 4200, 9000);
+scene.fog = new THREE.Fog(0x8e9ca7, 4200, 9000);
 const camera = new THREE.PerspectiveCamera(38, 1, 5, 120000);
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true; controls.dampingFactor = 0.08;
@@ -47,7 +48,7 @@ const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(-1100, 1
 sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096);
 Object.assign(sun.shadow.camera, { left: -1100, right: 1100, top: 1100, bottom: -1100, near: 200, far: 5200 });
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
-const grid = new THREE.GridHelper(6000, 60, 0xa9bac6, 0xc4d1da);
+const grid = new THREE.GridHelper(6000, 60, 0xa3b0ba, 0x95a3ae);
 (grid.material as THREE.Material).transparent = true; (grid.material as THREE.Material).opacity = 0.5; scene.add(grid);
 
 // All layers live in `world`, whose y-scale is the vertical exaggeration.
@@ -843,6 +844,8 @@ async function load() {
     gltf.loadAsync(DATA + 'buildings.glb'),
     gltf.loadAsync(DATA + 'roads.glb')
   ]);
+  // The aerial photo is a progressive enhancement: the model works without it.
+  const orthoP = loadOrtho(DATA + 'ortho.jpg').catch(() => null);
   park = await fetch(DATA + 'park.json').then(r => r.json()).catch(() => null);
   sd = scn;
   terrain = new Terrain(tbuf, sd.terrain.n, sd.terrain.step);
@@ -855,10 +858,17 @@ async function load() {
   rInfo = rjson;
 
   rMesh = rglb.scene.getObjectByProperty('type', 'Mesh') as THREE.Mesh;
-  rMesh.material = new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  // Streets are a light glaze over the aerial photo, which shows the real paving and markings.
+  rMesh.material = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.3, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   G.vagar.add(rglb.scene, buildStreetFurniture(sd));
 
   G.mark.add(buildMark(terrain), buildTrees(sd));
+  orthoP.then(tex => {
+    if (!tex) return;
+    withOrtho(bMesh!.material as THREE.MeshLambertMaterial, tex, half, 1.0);
+    G.mark.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && m.userData.pick === 'ground' && (m.material as THREE.Material).side === THREE.FrontSide) withOrtho(m.material as THREE.MeshLambertMaterial, tex, half, 1.0); });
+    renderer.shadowMap.needsUpdate = true;
+  });
   // Shadows: buildings and trees cast, the ground, streets and buildings receive.
   bMesh.castShadow = bMesh.receiveShadow = true; rMesh.receiveShadow = true;
   G.mark.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh) return; m.receiveShadow = true; if (m.userData.pick === 'tree') m.castShadow = true; });

@@ -34,6 +34,13 @@ export const SOURCES: Source[] = [
     licence: CC0, url: 'https://opengeodata.goteborg.se/', more: ['Produktbeskrivning', 'https://opengeodata.goteborg.se/files/hojdmodell/2022/hojdmodell_2022_sv.pdf']
   },
   {
+    name: 'Ortofoto 2021', owner: 'Göteborgs Stad, Stadsbyggnadsförvaltningen', prov: 'measured', live: false,
+    use: 'Flygfoto på marken och på husens tak, så att gator, parker, vatten och taken ser ut som i verkligheten.',
+    layers: 'Mark och vatten, Byggnader', fetch: 'Fotograferat 2021 med 0,25 meters upplösning. Nedladdat 4 december 2026 och nedskalat till 0,5 meter.',
+    licence: CC0, url: 'https://opengeodata.goteborg.se/', more: ['Produktbeskrivning', 'https://opengeodata.goteborg.se/files/ortofoto/2021/ortofoto_2021_sv.pdf'],
+    note: 'Flygfotot är inte helt rätvinkligt: höga hus lutar något i bilden, så deras tak kan vara förskjutna några meter.'
+  },
+  {
     name: 'OpenStreetMap', owner: 'OpenStreetMaps bidragsgivare', prov: 'measured', live: false,
     use: 'Husens utbredning, namn, adresser och byggår. Gatunät med namn, hastighet och körriktning. Hållplatser och linjer, parker och torg, trafiksignaler, tunnlarnas sträckning och namnen i modellen.',
     layers: 'Byggnader, Gator, Kollektivtrafik, Mark och vatten, Tunnlar, Bilar och gående (gatunätet, parkens gångar)', fetch: 'Hämtad 25 november 2026 och förbearbetad. Kartan uppdateras löpande av frivilliga.',

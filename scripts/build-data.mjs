@@ -227,7 +227,7 @@ log('roof outlines (closed)', outlines.length);
 
 // ---------------------------------------------------------------- buildings
 const COL = {
-  building: [214, 220, 226], landmark: [224, 198, 140], estimated: [166, 173, 181], part: [220, 226, 232]
+  building: [204, 201, 195], landmark: [218, 204, 172], estimated: [166, 168, 170], part: [210, 207, 201]
 };
 const LANDMARKS = new Map([
   ['w26251811', 'Nordstan'], ['w40330178', 'Stora Teatern'], ['w44697495', 'Kronhuset'], ['w45408372', 'Palmhuset'],

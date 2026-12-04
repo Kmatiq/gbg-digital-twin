@@ -126,7 +126,7 @@ export function buildMark(t: Terrain): THREE.Group {
     pos.push(x0, y, z0, x0, y, z1, x1, y, z0, x1, y, z0, x0, y, z1, x1, y, z1);
   }
   const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); wg.computeVertexNormals();
-  const water = new THREE.Mesh(wg, new THREE.MeshPhongMaterial({ color: 0x4a9fd6, transparent: true, opacity: 0.8, shininess: 90, specular: 0xbfe4ff, depthWrite: false }));
+  const water = new THREE.Mesh(wg, new THREE.MeshPhongMaterial({ color: 0x3f7396, transparent: true, opacity: 0.3, shininess: 90, specular: 0xbfe4ff, depthWrite: false }));
   water.renderOrder = 2; water.userData.pick = 'water';
   grp.add(water);
   return grp;
@@ -162,7 +162,7 @@ function polylineSegments(lines: number[][], color: number, opacity = 1): THREE.
 export function buildStreetFurniture(d: SceneData): THREE.Group {
   const grp = new THREE.Group();
   grp.add(polylineSegments(d.lines.curb, 0x7d8a94, 0.5));
-  grp.add(polylineSegments(d.lines.track, 0x3a7fc0, 0.9));
+  grp.add(polylineSegments(d.lines.track, 0x56616b, 0.7));
   grp.add(polylineSegments(d.lines.platform, 0x8f9ba5, 0.7));
   const dummy = new THREE.Object3D();
   // Street lights (baskarta)

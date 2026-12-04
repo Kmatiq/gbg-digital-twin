@@ -65,4 +65,4 @@ Arbeta i små körbara steg och committa ofta. Varje etapp ska kunna visas på e
 - Kontrollera resultatet visuellt (till exempel med en headless-skärmbild) innan du säger att något är klart.
 
 ## Redan bestämt
-Ljust tema (bytt från mörkt på Kristians begäran i december 2026), svenskt gränssnitt, demokorsning Kungsportsplatsen, demopark Trädgårdsföreningen, lager enligt prototypen, tydlig märkning av simulerad data.
+Ljust gränssnitt och verklighetstrogen modell med flygfoto på mark och tak (bytt från mörkt tema på Kristians begäran i december 2026), svenskt gränssnitt, demokorsning Kungsportsplatsen, demopark Trädgårdsföreningen, lager enligt prototypen, tydlig märkning av simulerad data.

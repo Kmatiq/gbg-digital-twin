@@ -9,6 +9,7 @@ En interaktiv 3D-modell av centrala Göteborg (1,5 × 1,5 km kring Centralstatio
 
 - 677 hus med riktiga fotavtryck. 457 har höjd beräknad ur baskartans uppmätta takkonturer minus höjdmodellen. Tryck på ett hus för att se dess siffror och källa.
 - **Takformer:** 31 hus med flera takhöjder (till exempel Nordstan och Centralhuset) delas upp efter baskartans uppmätta takkonturer. 33 hus med taktyp i OpenStreetMap får sadeltak, valmat tak, mansardtak eller pyramidtak, och takfärg där den finns. Övriga tak är platta, eftersom öppna data om takens lutning saknas. Lantmäteriets laserdata (CC BY 4.0) kräver inloggning och kan ge riktiga takformer om filerna laddas upp.
+- **Flygfoto** (Göteborgs Stads ortofoto 2021, CC0) på marken och på husens tak, så att gator, parker, vatten och takens färger är verkliga. Husväggarna har en neutral ljus färg, eftersom fasadfärger inte finns i öppna data. `scripts/fetch-ortho.py` hämtar bara de fyra rutor som behövs ur det 3,9 GB stora paketet, och `scripts/build-ortho.mjs` skriver `public/data/ortho.jpg` (0,5 m per pixel, 2,6 MB).
 - Markyta från laserskannad höjdmodell (4 m rutnät), vatten, parker, 2 136 uppmätta träd.
 - Gator, kantsten och spårvagnsspår i 3D, 1 845 belysningsstolpar, 300 trafiksignaler och skyltar.
 - Jordlager och berg från SGU: över 100 m lera vid Centralen och berg i dagen vid Kronhuset.
@@ -88,6 +89,7 @@ Förprocessad data ligger i `public/data/`. Så här bygger du om den från käl
 ```bash
 npm run data:fetch   # baskarta (~700 MB), höjdmodell (~580 MB), OSM -> data-raw/
 npm run data:sgu     # SGU via WMS
+npm run data:ortho   # flygfoto: 4 rutor ur ortofoto 2021 -> public/data/ortho.jpg
 npm run data:build   # -> public/data/ (buildings.glb, roads.glb, terrain.bin, scene.json)
 npm run data:accept  # acceptanskontroll
 ```
@@ -104,7 +106,7 @@ Detaljer, verifiering och bearbetning finns i [docs/datakallor.md](docs/datakall
 - **Västtrafik**: fordonspositioner och avgångar i realtid (Planera Resa v4), enligt Västtrafiks användarvillkor. Källa: Västtrafik.
 - **Mapillary**: vägmärken igenkända i gatubilder, CC BY-SA 4.0. Källa: Mapillary. Skyltsymboler: svenska vägmärken enligt vägmärkesförordningen (Wikimedia Commons, allmän handling), i övrigt mapillary_sprite_source (MIT).
 - **SMHI**: nederbördsradar, observationer och snödjup, CC BY 4.0. Källa: SMHI.
-- **Göteborgs Stad**: baskarta och höjdmodell 2022, CC0. Källa: Göteborgs Stad, Stadsbyggnadsförvaltningen.
+- **Göteborgs Stad**: baskarta, höjdmodell 2022 och ortofoto 2021, CC0. Källa: Göteborgs Stad, Stadsbyggnadsförvaltningen.
 - **SGU**: jordartskarta 1:25 000, jorddjupsmodell, berggrundskarta 1:50 000, CC0. Källa: Sveriges geologiska undersökning.
 - **OpenStreetMap**: © OpenStreetMaps bidragsgivare, ODbL 1.0. Härledda geometrier i `public/data/` omfattas av ODbL.
 

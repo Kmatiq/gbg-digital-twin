@@ -56,21 +56,21 @@ export const LAYERS: Record<string, LayerDef> = {
     name: 'Byggnader', short: 'Byggnader', c: '#a9c1d2', prov: 'measured', off: 260,
     icon: 'M4 21V8l6-4v17M10 21V10h10v11M3 21h18M13 13h1M17 13h1M13 17h1M17 17h1M6.5 11h1M6.5 15h1',
     text: 'Byggnadernas utbredning och höjd. Höjden är beräknad som uppmätt takhöjd minus markhöjd. Hus med flera takhöjder delas upp efter baskartans takkonturer, och hus med taktyp i OpenStreetMap får sadeltak, valmat tak eller liknande. Övriga tak visas platta. Tryck på en byggnad för att se uppgifter om den.',
-    src: 'Utbredning, taktyp och takfärg: OpenStreetMap (ODbL). Takhöjd och takdelar: Göteborgs Stads baskarta (CC0). Markhöjd: Göteborgs Stads höjdmodell 2022 (CC0).',
-    chips: [['#e0c68c', 'Landmärke'], ['#d6dce2', 'Höjd beräknad'], ['#a6adb5', 'Höjd saknas']]
+    src: 'Utbredning, taktyp och takfärg: OpenStreetMap (ODbL). Takhöjd och takdelar: Göteborgs Stads baskarta (CC0). Takens utseende: Göteborgs Stads ortofoto 2021 (CC0). Markhöjd: Göteborgs Stads höjdmodell 2022 (CC0).',
+    chips: [['#daccac', 'Landmärke'], ['#ccc9c3', 'Höjd beräknad'], ['#a6a8aa', 'Höjd saknas']]
   },
   vagar: {
     name: 'Gator och trafikanordningar', short: 'Gator', c: '#7e93a6', prov: 'measured', off: 180,
     icon: 'M8 3L5 21M16 3l3 18M12 4v2M12 10v3M12 17v3',
     text: 'Gatunätet med kantsten, spårvagnsspår, trafiksignaler, vägmärken och gatubelysning. Vägmärkena har känts igen automatiskt i gatubilder från Mapillary och visas med sin symbol. Tryck på en gata för att se mer.',
     src: 'Gator och signaler: OpenStreetMap (ODbL). Vägmärken: Mapillary, igenkända i gatubilder (CC BY-SA 4.0). Kantsten, spår, plattformar och belysningsstolpar: Göteborgs Stads baskarta (CC0).',
-    chips: [['#7d8a94', 'Kantsten'], ['#3a7fc0', 'Spår'], ['#3ddc97', 'Signal'], ['#d8362f', 'Stopp och väjning'], ['#ffd27a', 'Belysning']]
+    chips: [['#7d8a94', 'Kantsten'], ['#56616b', 'Spår'], ['#3ddc97', 'Signal'], ['#d8362f', 'Stopp och väjning'], ['#ffd27a', 'Belysning']]
   },
   mark: {
     name: 'Mark, parker och vatten', short: 'Mark och vatten', c: '#4a9a80', prov: 'measured', off: 100,
     icon: 'M12 3l4 6h-2.5l3 5H7.5l3-5H8zM12 14v3M3 20c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0',
-    text: 'Markytan med parker, träd och vatten. Vattenytorna är beräknade ur höjdmodellen och kontrollerade mot SGU:s karta. Plattans översta del visar fyllnadslagret, där ledningar normalt ligger. Lagrets tjocklek är schematisk.',
-    src: 'Markhöjd: Göteborgs Stads höjdmodell 2022, laserskanning (CC0). Träd: baskartan (CC0). Parker och torg: OpenStreetMap (ODbL).'
+    text: 'Markytan med flygfoto, parker, träd och vatten. Vattenytorna är beräknade ur höjdmodellen och kontrollerade mot SGU:s karta. Plattans översta del visar fyllnadslagret, där ledningar normalt ligger. Lagrets tjocklek är schematisk.',
+    src: 'Markhöjd: Göteborgs Stads höjdmodell 2022, laserskanning (CC0). Flygfoto: Göteborgs Stads ortofoto 2021 (CC0). Träd: baskartan (CC0). Parker och torg: OpenStreetMap (ODbL).'
   },
   ledn: {
     name: 'Ledningar', short: 'Ledningar', c: '#3aa0ff', prov: 'simulated', off: 40,
