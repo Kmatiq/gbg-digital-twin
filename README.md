@@ -8,6 +8,7 @@ En interaktiv 3D-modell av centrala Göteborg (1,5 × 1,5 km kring Centralstatio
 ## Status: etapp 1, riktig stad
 
 - 677 hus med riktiga fotavtryck. 457 har höjd beräknad ur baskartans uppmätta takkonturer minus höjdmodellen. Tryck på ett hus för att se dess siffror och källa.
+- **Takformer:** 31 hus med flera takhöjder (till exempel Nordstan och Centralhuset) delas upp efter baskartans uppmätta takkonturer. 33 hus med taktyp i OpenStreetMap får sadeltak, valmat tak, mansardtak eller pyramidtak, och takfärg där den finns. Övriga tak är platta, eftersom öppna data om takens lutning saknas. Lantmäteriets laserdata (CC BY 4.0) kräver inloggning och kan ge riktiga takformer om filerna laddas upp.
 - Markyta från laserskannad höjdmodell (4 m rutnät), vatten, parker, 2 136 uppmätta träd.
 - Gator, kantsten och spårvagnsspår i 3D, 1 845 belysningsstolpar, 300 trafiksignaler och skyltar.
 - Jordlager och berg från SGU: över 100 m lera vid Centralen och berg i dagen vid Kronhuset.

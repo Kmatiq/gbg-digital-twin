@@ -7,6 +7,7 @@ export interface Info { eyebrow?: string; title: string; sub?: string; prov: Pro
 export interface BInfo {
   id: string; name: string | null; height: number; ground: number; src: string; triStart: number; triCount: number;
   x: number; z: number; kind: string; area: number; addr: string | null; year: string | null; levels: number | null; top: number;
+  parts: number | null; lowTop: number | null; roofShape: string | null; roofHeight: number | null; roofTagged: boolean | null;
 }
 
 const nf = (v: number, d = 1) => v.toLocaleString('sv-SE', { maximumFractionDigits: d, minimumFractionDigits: d });
@@ -18,6 +19,8 @@ export const KIND: Record<string, string> = {
   stadium: 'Arena', transportation: 'Trafikbyggnad', service: 'Teknisk byggnad', warehouse: 'Lager', theatre: 'Teater', museum: 'Museum', house: 'Hus', construction: 'Under byggnad'
 };
 
+const ROOF_SHAPE: Record<string, string> = { gabled: 'Sadeltak', hipped: 'Valmat tak', 'half-hipped': 'Halvvalmat tak', mansard: 'Mansardtak', gambrel: 'Mansardtak', pyramidal: 'Pyramidtak', skillion: 'Pulpettak' };
+
 const HEIGHT_SRC: Record<string, [string, Provenance]> = {
   baskarta: ['Takhöjd uppmätt i Göteborgs Stads baskarta minus markhöjd ur höjdmodellen', 'derived'],
   'osm-height': ['Höjd angiven i OpenStreetMap', 'measured'],
@@ -27,11 +30,20 @@ const HEIGHT_SRC: Record<string, [string, Provenance]> = {
 
 export function buildingInfo(b: BInfo): Info {
   const [srcText, hProv] = HEIGHT_SRC[b.src] ?? [b.src, 'derived'];
-  const floors = b.levels ?? Math.max(1, Math.round((b.height - 1) / 3.2));
+  const floors = b.levels ?? Math.max(1, Math.round((b.height - (b.roofHeight ?? 0) - 1) / 3.2));
   const kind = KIND[b.kind] ?? 'Byggnad';
-  const heightText = b.src === 'fallback' ? 'Uppgift saknas' : `cirka ${Math.round(b.height)} meter (${b.levels ? '' : 'cirka '}${floors} våningar)`;
+  const heightText = b.src === 'fallback' ? 'Uppgift saknas' : `cirka ${Math.round(b.height)} meter${b.parts ? ' i högsta delen' : b.roofShape ? ' till nocken' : ''} (${b.levels ? '' : 'cirka '}${floors} våningar)`;
   const rows: Row[] = [['Höjd', heightText, hProv]];
+  const shape = b.roofShape ? ROOF_SHAPE[b.roofShape] : null;
+  if (b.parts) rows.push(['Tak', `${b.parts} nivåer, uppmätta`, 'measured']);
+  else if (shape) rows.push(['Tak', shape, 'measured']);
   if (b.year) rows.push(['Byggår', b.year, 'measured']);
+  const roofDetails: Row[] = [];
+  if (b.parts && b.lowTop != null) roofDetails.push(['Lägsta takdelen', `+${nf(b.lowTop)} m ö.h.`, 'measured']);
+  if (shape && b.roofHeight != null) roofDetails.push(['Takets höjd', `${nf(b.roofHeight)} m${b.roofTagged ? '' : ', uppskattad'}`, b.roofTagged ? 'measured' : 'simulated']);
+  const roofNote = b.parts ? ` Byggnaden har ${b.parts} takdelar på olika höjd, uppmätta som takkonturer i baskartan.`
+    : shape ? ` Takformen (${shape.toLowerCase()}) kommer från OpenStreetMap${b.roofTagged ? ', liksom takets höjd' : '. Takets höjd är uppskattad med en antagen taklutning, eftersom den inte finns i öppna data'}.`
+    : ' Taket visas platt: takformer finns bara för en del hus, och öppna data om takens lutning saknas.';
   return {
     title: b.name ?? b.addr ?? kind,
     sub: (b.name ?? b.addr) ? [kind, b.name && b.addr ? b.addr : null].filter(Boolean).join(' · ') : undefined,
@@ -40,9 +52,10 @@ export function buildingInfo(b: BInfo): Info {
       ['Höjd', `${nf(b.height)} m`, hProv],
       ['Takhöjd', `+${nf(b.top)} m ö.h.`, b.src === 'baskarta' ? 'measured' : hProv],
       ['Markhöjd', `+${nf(b.ground)} m ö.h.`, 'measured'],
+      ...roofDetails,
       ['Fotavtryck', `${b.area.toLocaleString('sv-SE')} m²`, 'measured']
     ],
-    note: `Höjd: ${srcText}. Byggnadens utbredning kommer från OpenStreetMap (${b.id}). Höjder anges i höjdsystemet RH 2000.`
+    note: `Höjd: ${srcText}. Byggnadens utbredning kommer från OpenStreetMap (${b.id}).${roofNote} Höjder anges i höjdsystemet RH 2000.`
   };
 }
 

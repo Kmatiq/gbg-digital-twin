@@ -49,6 +49,16 @@ API-nycklarna ligger som hemligheter i en Cloudflare Worker (`proxy/worker.js`).
 
 - **Koordinater:** Göteborgs data ligger i EPSG:3007 (inte 3006 som handoveren antog). Modellen räknar i EPSG:3007 med origo mitt i området. OSM (WGS84) och SGU (EPSG:3006) räknas om med proj4.
 - **Hushöjd:** För varje OSM-fotavtryck hämtas baskartans takkonturhörn som ligger inom eller högst 1 m från fotavtrycket. Takhöjden sätts till 85:e percentilen, eller 60:e för hus över 3 000 m² så att enstaka torn inte drar upp hela kvarteret. Markhöjden är 10:e percentilen av höjdmodellen längs fasaden. Annars används OSM:s `height`, sedan `building:levels` × 3,2 m + 1 m, och sist schablonen.
+- **Takformer** (`scripts/lib/roofs.mjs`):
+  - *Takdelar på olika höjd.* Baskartans slutna takkonturer (642 st i området) skär fotavtrycket i delar. Varje del får konturens uppmätta medianhöjd. Om konturer ligger i varandra vinner den minsta. Nivåer som skiljer mindre än 1,5 m slås ihop, och delar under 2 % av fotavtrycket räknas som brus. Det ger 31 hus med flera takhöjder, till exempel Nordstan, Centralhuset och Clarion Hotel Post.
+  - *Lutande tak.* Hus med `roof:shape` i OSM ritas med motsvarande takform på en orienterad rektangel kring fotavtrycket: sadeltak, valmat, halvvalmat, mansard, pyramid och pulpet. Det gäller 33 hus. Takets höjd tas från `roof:height` eller `roof:levels` × 2,6 m. Saknas båda antas 35° taklutning, högst 8 m, och höjden märks som uppskattad.
+  - *Takfärg* kommer från `roof:colour` eller `roof:material` i OSM, nedtonad för det mörka temat.
+  - Övriga tak visas platta. Öppna data om takens lutning saknas för resten av husen, se nedan.
+- **Ytmodell för riktiga takformer, utredd 4 december 2026:**
+  - Göteborgs Stads höjdmodell visar bara markytan.
+  - Lantmäteriets *Ythöjdmodell från flygbilder* (STAC `dsm-cog`) har licensen "other" och kräver avtal.
+  - Lantmäteriets *Laserdata Nedladdning, skog* (STAC `dsm-skoglig-copc`, punktmoln cirka 2 punkter/m², 2019–2020) är CC BY 4.0. Nedladdningen från `dl1.lantmateriet.se` kräver dock inloggning med ett konto på Geotorget och ger annars 401.
+  - Med de punktmolnsrutor som täcker området uppladdade skulle takplan kunna anpassas för alla hus.
 - **Vatten:** Rutor där höjdmodellen ligger under +0,45 m och som bildar sammanhängande ytor över cirka 1 000 m². De behålls bara om de överlappar SGU:s karterade vatten. Det tar bort Västlänkens byggrop vid Centralen, som är låg i höjdmodellen från 2022.
 - **Bergyta:** markhöjd (utjämnad över 12 m) minus SGU:s jorddjup.
 

@@ -16,6 +16,7 @@ import { BBOX, ORIGIN, SIZE, RAW, OUT, wgsTo3007, sweref3006To3007, s3007ToWgs }
 import { readLayer, readShp } from './lib/shp.mjs';
 import { loadOsm, areas } from './lib/osm.mjs';
 import { writeGlb, MeshBuilder } from './lib/glb.mjs';
+import { footprintMP, roofOutlines, steppedParts, pitchedRoof, crossings, roofColour, ROOF_SHAPES } from './lib/roofs.mjs';
 
 fs.mkdirSync(OUT, { recursive: true });
 const t0 = Date.now();
@@ -221,6 +222,9 @@ for (const g of byggnad) {
   }
 }
 
+const outlines = roofOutlines(byggnad, (a, p) => percentile(a, p));
+log('roof outlines (closed)', outlines.length);
+
 // ---------------------------------------------------------------- buildings
 const COL = {
   building: [170, 190, 206], landmark: [214, 190, 132], estimated: [140, 150, 162], part: [184, 200, 214]
@@ -264,9 +268,74 @@ for (const a of bAreas) {
   const name = a.tags.name || LANDMARKS.get(a.id) || null;
   const addr = a.tags['addr:street'] ? (a.tags['addr:street'] + (a.tags['addr:housenumber'] ? ' ' + a.tags['addr:housenumber'] : '')) : null;
   const year = (a.tags.start_date || a.tags['construction_date'] || '').match(/\d{4}/)?.[0] || null;
-  buildings.push({ id: a.id, name, addr, year, levels: lv > 0 ? lv : null, kind: a.tags.building, outer, inner, ground, top, src, area, landmark: LANDMARKS.has(a.id) });
+  // Roof shape: stepped parts from measured outlines, else an OSM roof:shape on the measured eaves.
+  let parts = null, pitched = null, eave = top;
+  if (src === 'baskarta') parts = steppedParts(footprintMP(outer, inner, pointInRing), bb, outlines);
+  if (!parts && ROOF_SHAPES[a.tags['roof:shape']] && outer.length === 1) {
+    const rl = parseFloat(a.tags['roof:levels']);
+    pitched = pitchedRoof(a.tags['roof:shape'], outer, parseFloat(a.tags['roof:height']) || (rl > 0 ? rl * 2.6 : 0));
+    // OSM height includes the roof; measured outlines and levels give the eaves.
+    if (pitched && src === 'osm-height') eave = Math.max(ground + 2, top - pitched.h);
+  }
+  if (parts) { stats.stepped = (stats.stepped || 0) + 1; top = Math.max(...parts.map(p => p.z)); }
+  if (pitched) { stats.pitched = (stats.pitched || 0) + 1; top = eave + pitched.h; }
+  buildings.push({ id: a.id, name, addr, year, levels: lv > 0 ? lv : null, kind: a.tags.building, outer, inner, ground, top, eave, src, area, landmark: LANDMARKS.has(a.id),
+    parts, pitched, roofShape: pitched ? a.tags['roof:shape'] : null, roofCol: roofColour(a.tags, COL.building) });
 }
 log('buildings', buildings.length, stats);
+
+// Walls of rings from `base` up to zTop(x, y); edges are split where they cross roof facet boundaries
+// so gable walls follow the roof.
+function walls(mb, outer, inner, base, zTop, col, boundaries = null) {
+  const rings = [...outer.map(r => ({ r, outer: true })), ...inner.map(r => ({ r, outer: false }))];
+  for (const { r, outer: isOuter } of rings) {
+    const ccw = ringArea(r) > 0; const flip = isOuter ? !ccw : ccw; // make walls face outward
+    for (let i = 0; i < r.length - 1; i++) {
+      let a = r[i], c = r[i + 1]; if (flip) [a, c] = [c, a];
+      const ax = lx(a[0]), az = lz(a[1]), cx = lx(c[0]), cz = lz(c[1]);
+      const dx = cx - ax, dz = cz - az, L = Math.hypot(dx, dz); if (L < 0.01) continue;
+      // Geometric normal of (v0,v1,v2) below is (-dz, 0, dx); winding is chosen so it points outward.
+      const nx = -dz / L, nz = dx / L;
+      const shade = 0.78 + 0.22 * Math.abs(nx * 0.6 + nz * 0.8);
+      const cc = col.map(v => Math.round(v * shade));
+      const ts = [0, ...(boundaries ? crossings(a, c, boundaries) : []), 1];
+      for (let k = 0; k < ts.length - 1; k++) {
+        const p = [a[0] + (c[0] - a[0]) * ts[k], a[1] + (c[1] - a[1]) * ts[k]], q = [a[0] + (c[0] - a[0]) * ts[k + 1], a[1] + (c[1] - a[1]) * ts[k + 1]];
+        const px = lx(p[0]), pz = lz(p[1]), qx = lx(q[0]), qz = lz(q[1]);
+        const v0 = mb.vertex(px, base, pz, nx, 0, nz, cc), v1 = mb.vertex(qx, base, qz, nx, 0, nz, cc);
+        const v2 = mb.vertex(qx, zTop(q[0], q[1]), qz, nx, 0, nz, cc), v3 = mb.vertex(px, zTop(p[0], p[1]), pz, nx, 0, nz, cc);
+        mb.tri(v0, v1, v2); mb.tri(v0, v2, v3);
+      }
+    }
+  }
+}
+// Roof over one polygon [outer, ...holes]; flat or a planar sloped facet (normal from the plane).
+function roof(mb, poly, zTop, col, sloped = false) {
+  const flat = [], holeIdx = [];
+  const addRing = r => { const n = r.length - (r[0][0] === r[r.length - 1][0] && r[0][1] === r[r.length - 1][1] ? 1 : 0); for (let i = 0; i < n; i++) flat.push(r[i][0], r[i][1]); };
+  addRing(poly[0]); for (const h of poly.slice(1)) { holeIdx.push(flat.length / 2); addRing(h); }
+  const tris = earcut(flat, holeIdx); if (!tris.length) return;
+  const n = flat.length / 2, P = [];
+  for (let i = 0; i < n; i++) P.push([lx(flat[i * 2]), zTop(flat[i * 2], flat[i * 2 + 1]), lz(flat[i * 2 + 1])]);
+  let nrm = [0, 1, 0];
+  if (sloped) { // plane normal from the largest triangle
+    let best = 0;
+    for (let i = 0; i < tris.length; i += 3) {
+      const [a, b, c] = [P[tris[i]], P[tris[i + 1]], P[tris[i + 2]]];
+      const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+      let m = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+      const L = Math.hypot(...m); if (L > best) { best = L; if (m[1] < 0) m = m.map(x => -x); nrm = m.map(x => x / L); }
+    }
+  }
+  const shade = sloped ? 0.8 + 0.25 * Math.max(0, nrm[0] * 0.5 - nrm[2] * 0.6 + nrm[1] * 0.4) : 1;
+  const cc = col.map(v => Math.min(255, Math.round(v * shade)));
+  const ids = P.map(p => mb.vertex(p[0], p[1], p[2], nrm[0], nrm[1], nrm[2], cc));
+  for (let i = 0; i < tris.length; i += 3) mb.triUp(ids[tris[i]], ids[tris[i + 1]], ids[tris[i + 2]]);
+}
+function prism(mb, outer, inner, base, zTop, col, roofCol) {
+  walls(mb, outer, inner, base, zTop, col);
+  for (const o of outer) roof(mb, [o, ...inner.filter(h => pointInRing(h[0][0], h[0][1], o))], zTop, roofCol);
+}
 
 {
   const mb = new MeshBuilder('buildings');
@@ -274,40 +343,20 @@ log('buildings', buildings.length, stats);
   for (const b of buildings) {
     const triStart = mb.triangles;
     const col = b.landmark ? COL.landmark : b.src === 'fallback' ? COL.estimated : COL.building;
-    const base = b.ground - 2, top = b.top;
-    // Walls
-    const rings = [...b.outer.map(r => ({ r, outer: true })), ...b.inner.map(r => ({ r, outer: false }))];
-    for (const { r, outer } of rings) {
-      const ccw = ringArea(r) > 0; const flip = outer ? !ccw : ccw; // make walls face outward
-      for (let i = 0; i < r.length - 1; i++) {
-        let a = r[i], c = r[i + 1]; if (flip) [a, c] = [c, a];
-        const ax = lx(a[0]), az = lz(a[1]), cx = lx(c[0]), cz = lz(c[1]);
-        const dx = cx - ax, dz = cz - az, L = Math.hypot(dx, dz); if (L < 0.01) continue;
-        // Geometric normal of (v0,v1,v2) below is (-dz, 0, dx); winding is chosen so it points outward.
-        const nx = -dz / L, nz = dx / L;
-        const shade = 0.78 + 0.22 * Math.abs(nx * 0.6 + nz * 0.8);
-        const cc = col.map(v => Math.round(v * shade));
-        const v0 = mb.vertex(ax, base, az, nx, 0, nz, cc), v1 = mb.vertex(cx, base, cz, nx, 0, nz, cc);
-        const v2 = mb.vertex(cx, top, cz, nx, 0, nz, cc), v3 = mb.vertex(ax, top, az, nx, 0, nz, cc);
-        mb.tri(v0, v1, v2); mb.tri(v0, v2, v3);
-      }
-    }
-    // Roof (one earcut per outer ring; holes assigned by containment)
-    for (const o of b.outer) {
-      const holes = b.inner.filter(h => pointInRing(h[0][0], h[0][1], o));
-      const flat = [], holeIdx = [];
-      const addRing = r => { for (let i = 0; i < r.length - 1; i++) flat.push(r[i][0] - ORIGIN[0], r[i][1] - ORIGIN[1]); };
-      addRing(o); for (const h of holes) { holeIdx.push(flat.length / 2); addRing(h); }
-      const tris = earcut(flat, holeIdx);
-      const roofCol = col.map(v => Math.min(255, Math.round(v * 1.06)));
-      const ids = []; for (let i = 0; i < flat.length / 2; i++) ids.push(mb.vertex(flat[i * 2], top, -flat[i * 2 + 1], 0, 1, 0, roofCol));
-      for (let i = 0; i < tris.length; i += 3) mb.triUp(ids[tris[i]], ids[tris[i + 1]], ids[tris[i + 2]]);
-    }
+    const base = b.ground - 2;
+    const roofCol = b.roofCol || col.map(v => Math.min(255, Math.round(v * 1.06)));
+    if (b.parts) for (const part of b.parts) for (const poly of part.mp) prism(mb, [poly[0]], poly.slice(1), base, () => part.z, col, roofCol);
+    else if (b.pitched) {
+      const zf = (x, y) => b.eave + b.pitched.r(x, y);
+      walls(mb, b.outer, b.inner, base, zf, col, b.pitched.boundaries);
+      for (const f of b.pitched.facets) for (const poly of f.mp) roof(mb, poly, zf, roofCol, true);
+    } else prism(mb, b.outer, b.inner, base, () => b.top, col, roofCol);
     const c = b.outer[0].reduce((s, p) => [s[0] + p[0], s[1] + p[1]], [0, 0]).map(v => v / b.outer[0].length);
-    info.push([b.id, b.name, r1(b.top - b.ground), r1(b.ground), b.src, triStart, mb.triangles - triStart, r1(lx(c[0])), r1(lz(c[1])), b.kind, Math.round(b.area), b.addr, b.year, b.levels, r1(b.top)]);
+    info.push([b.id, b.name, r1(b.top - b.ground), r1(b.ground), b.src, triStart, mb.triangles - triStart, r1(lx(c[0])), r1(lz(c[1])), b.kind, Math.round(b.area), b.addr, b.year, b.levels, r1(b.top),
+      b.parts ? b.parts.length : null, b.parts ? r1(Math.min(...b.parts.map(p => p.z))) : null, b.roofShape, b.pitched ? r1(b.pitched.h) : null, b.pitched ? b.pitched.tagged : null]);
   }
   const size = writeGlb(OUT + 'buildings.glb', [mb.build()]);
-  fs.writeFileSync(OUT + 'buildings.json', JSON.stringify({ fields: ['id', 'name', 'height', 'ground', 'src', 'triStart', 'triCount', 'x', 'z', 'kind', 'area', 'addr', 'year', 'levels', 'top'], rows: info }));
+  fs.writeFileSync(OUT + 'buildings.json', JSON.stringify({ fields: ['id', 'name', 'height', 'ground', 'src', 'triStart', 'triCount', 'x', 'z', 'kind', 'area', 'addr', 'year', 'levels', 'top', 'parts', 'lowTop', 'roofShape', 'roofHeight', 'roofTagged'], rows: info }));
   log('buildings.glb', (size / 1e6).toFixed(2), 'MB', mb.triangles, 'triangles');
 }
 
