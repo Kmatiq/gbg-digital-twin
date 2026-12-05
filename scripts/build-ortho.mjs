@@ -1,13 +1,13 @@
 // Aerial photo of the study area for the ground and roof textures.
 // Input: data-raw/orto/*.tif, Göteborgs Stad ortofoto 2021, 0.25 m, 1x1 km GeoTIFF tiles, EPSG:3007 (CC0).
-// Output: public/data/ortho.jpg covering BBOX at 0.5 m/pixel (2x2 box average), north up.
+// Output: public/data/ortho.jpg, 2048 x 2048 pixels (about 0.73 m/pixel, box-filtered), north up.
 import fs from 'node:fs';
 import { fromFile } from 'geotiff';
 import jpeg from 'jpeg-js';
 import { BBOX, SIZE, RAW, OUT } from './lib/config.mjs';
 
-const SRC = 0.25, F = 2, N = Math.round(SIZE / SRC), M = N / F;
-const acc = new Float32Array(M * M * 3);
+const SRC = 0.25, N = Math.round(SIZE / SRC), M = 2048; // power of two: mipmaps and filtering are cheapest
+const acc = new Float32Array(M * M * 3), cnt = new Uint16Array(M * M);
 const dir = RAW + 'orto/';
 for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.tif'))) {
   const [nKm, eKm] = f.split('_').map(Number); // e.g. 6398_147_2021.tif
@@ -20,14 +20,14 @@ for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.tif'))) {
     const n = n1 - (row + 0.5) * SRC; const py = Math.floor((BBOX[3] - n) / SRC); if (py < 0 || py >= N) continue;
     for (let col = 0; col < w; col++) {
       const e = e0 + (col + 0.5) * SRC; const px = Math.floor((e - BBOX[0]) / SRC); if (px < 0 || px >= N) continue;
-      const k = ((py / F | 0) * M + (px / F | 0)) * 3, s = row * w + col;
-      acc[k] += r[s]; acc[k + 1] += g[s]; acc[k + 2] += b[s];
+      const cell = Math.floor(py * M / N) * M + Math.floor(px * M / N), k = cell * 3, s = row * w + col;
+      acc[k] += r[s]; acc[k + 1] += g[s]; acc[k + 2] += b[s]; cnt[cell]++;
     }
   }
   console.log('tile', f);
 }
 const data = Buffer.alloc(M * M * 4);
-for (let i = 0; i < M * M; i++) { for (let c = 0; c < 3; c++) data[i * 4 + c] = Math.round(acc[i * 3 + c] / (F * F)); data[i * 4 + 3] = 255; }
+for (let i = 0; i < M * M; i++) { for (let c = 0; c < 3; c++) data[i * 4 + c] = Math.round(acc[i * 3 + c] / Math.max(1, cnt[i])); data[i * 4 + 3] = 255; }
 const out = jpeg.encode({ data, width: M, height: M }, 82);
 fs.writeFileSync(OUT + 'ortho.jpg', out.data);
-console.log('ortho.jpg', M, 'px', (out.data.length / 1e6).toFixed(2), 'MB');
+console.log('ortho.jpg', M, 'px', (SIZE / M).toFixed(2), 'm/px', (out.data.length / 1e6).toFixed(2), 'MB');

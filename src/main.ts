@@ -21,16 +21,25 @@ const DATA = import.meta.env.BASE_URL + 'data/';
 
 /* ---------- Renderer, camera, controls ---------- */
 const canvas = $<HTMLCanvasElement>('c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 // Sharp screens render at up to 1.5x; lowered further if the frame rate drops (see adaptQuality).
 let pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
 renderer.setPixelRatio(pixelRatio);
-renderer.setClearColor(0x000000, 0); // the backdrop is a CSS gradient behind the canvas
+renderer.setClearColor(0xa9c4dc);
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 // Buildings and trees do not move: the shadow map is only redrawn when layers move or change.
 renderer.shadowMap.autoUpdate = false;
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0xb7cde0, 4200, 9000);
+// Sky backdrop: a small vertical gradient drawn behind the scene (an opaque canvas is cheaper than a
+// transparent one over a CSS background).
+{
+  const c = document.createElement('canvas'); c.width = 2; c.height = 256;
+  const g = c.getContext('2d')!, grd = g.createLinearGradient(0, 0, 0, 256);
+  grd.addColorStop(0, '#7fa6c9'); grd.addColorStop(0.45, '#a9c4dc'); grd.addColorStop(1, '#cfdce6');
+  g.fillStyle = grd; g.fillRect(0, 0, 2, 256);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; scene.background = t;
+}
 const camera = new THREE.PerspectiveCamera(38, 1, 5, 120000);
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true; controls.dampingFactor = 0.08;
@@ -957,21 +966,23 @@ load().catch(err => { console.error(err); $('loader').textContent = 'Kunde inte 
 // hidden because their data only exist for now.
 const pedCount = () => Math.max(6, Math.min(180, Math.round(pedsPerHour() / 18)));
 const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-const SKY_DAY = new THREE.Color(0xdbeaf6), SKY_NIGHT = new THREE.Color(0xb4c4dc), MOON = new THREE.Color(0xc8d4ea), SUN_WARM = new THREE.Color(0xffdcb4), WHITE = new THREE.Color(0xffffff);
+const SKY_DAY = new THREE.Color(0xdbeaf6), SKY_NIGHT = new THREE.Color(0xd4dceb), MOON = new THREE.Color(0xe2e8f4), SUN_WARM = new THREE.Color(0xffdcb4), WHITE = new THREE.Color(0xffffff);
 let sunNow = { alt: 30, az: 200 };
 function applySun() {
   const sp = sunPosition(modelTime.ms);
   if (Math.abs(sp.alt - sunNow.alt) < 0.25 && Math.abs(sp.az - sunNow.az) < 0.5) return;
   sunNow = sp;
   // Below about 6 degrees the shadows would cover the whole city; the light keeps the true direction.
-  const a = Math.max(sp.alt, 6) * Math.PI / 180, z = sp.az * Math.PI / 180, D = 2200;
+  // At night the light comes from high in the south instead (a soft "moonlight"), so the model stays readable.
+  const nightK = 1 - smooth(-6, 4, sp.alt);
+  const a = (Math.max(sp.alt, 6) * (1 - nightK) + 40 * nightK) * Math.PI / 180, z = (sp.az * (1 - nightK) + 170 * nightK) * Math.PI / 180, D = 2200;
   sun.position.set(Math.cos(a) * Math.sin(z) * D, Math.sin(a) * D, -Math.cos(a) * Math.cos(z) * D);
   // After sunset a faint cool light keeps the model readable (a demo must work at any time of day).
   const lit = smooth(-1, 9, sp.alt);
-  sun.intensity = 0.45 + 1.85 * lit;
+  sun.intensity = 1.2 + 1.1 * lit;
   sun.color.lerpColors(SUN_WARM, WHITE, smooth(3, 25, sp.alt)).lerp(MOON, 1 - lit);
   const day = smooth(-8, 6, sp.alt);
-  hemi.intensity = 2.3 - 0.2 * day; hemi.color.lerpColors(SKY_NIGHT, SKY_DAY, day);
+  hemi.intensity = 2.3; hemi.color.lerpColors(SKY_NIGHT, SKY_DAY, day);
   renderer.shadowMap.needsUpdate = true;
 }
 // The slider track shows when the sun is up today (derived from the sun's position).
@@ -1038,6 +1049,11 @@ function adaptQuality(now: number) {
   if (document.hidden || fps >= 40) { qLow = 0; return; }
   if (++qLow < 2) return; qLow = 0;
   if (pixelRatio > 1) { pixelRatio = Math.max(1, pixelRatio - 0.25); renderer.setPixelRatio(pixelRatio); resize(); }
+  else if (renderer.shadowMap.enabled) {
+    // Still slow at full-pixel resolution: soft shadows are the most expensive part, so drop them.
+    renderer.shadowMap.enabled = false;
+    scene.traverse(o => { const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined; if (m) (Array.isArray(m) ? m : [m]).forEach(x => x.needsUpdate = true); });
+  }
 }
 const v3 = new THREE.Vector3();
 let last = performance.now();

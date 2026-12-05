@@ -9,7 +9,7 @@ En interaktiv 3D-modell av centrala Göteborg (1,5 × 1,5 km kring Centralstatio
 
 - 677 hus med riktiga fotavtryck. 457 har höjd beräknad ur baskartans uppmätta takkonturer minus höjdmodellen. Tryck på ett hus för att se dess siffror och källa.
 - **Takformer:** 31 hus med flera takhöjder (till exempel Nordstan och Centralhuset) delas upp efter baskartans uppmätta takkonturer. 33 hus med taktyp i OpenStreetMap får sadeltak, valmat tak, mansardtak eller pyramidtak, och takfärg där den finns. Övriga tak är platta, eftersom öppna data om takens lutning saknas. Lantmäteriets laserdata (CC BY 4.0) kräver inloggning och kan ge riktiga takformer om filerna laddas upp.
-- **Flygfoto** (Göteborgs Stads ortofoto 2021, CC0) på marken och på husens tak, så att gator, parker, vatten och takens färger är verkliga. 159 hus har fasadfärg eller fasadmaterial (till exempel tegel eller glas) från OpenStreetMap. Övriga hus har en ljus neutral färg, eftersom fasadfärger saknas i öppna data. Flygfotot visas med något förstärkta färger. `scripts/fetch-ortho.py` hämtar bara de fyra rutor som behövs ur det 3,9 GB stora paketet, och `scripts/build-ortho.mjs` skriver `public/data/ortho.jpg` (0,5 m per pixel, 2,6 MB).
+- **Flygfoto** (Göteborgs Stads ortofoto 2021, CC0) på marken och på husens tak, så att gator, parker, vatten och takens färger är verkliga. 159 hus har fasadfärg eller fasadmaterial (till exempel tegel eller glas) från OpenStreetMap. Övriga hus har en ljus neutral färg, eftersom fasadfärger saknas i öppna data. Flygfotot visas med något förstärkta färger. `scripts/fetch-ortho.py` hämtar bara de fyra rutor som behövs ur det 3,9 GB stora paketet, och `scripts/build-ortho.mjs` skriver `public/data/ortho.jpg` (2048 × 2048 pixlar, cirka 0,7 m per pixel, 1,3 MB).
 - Markyta från laserskannad höjdmodell (4 m rutnät), vatten, parker, 2 136 uppmätta träd.
 - Gator, kantsten och spårvagnsspår i 3D, 1 845 belysningsstolpar, 300 trafiksignaler och skyltar.
 - Jordlager och berg från SGU: över 100 m lera vid Centralen och berg i dagen vid Kronhuset.
@@ -49,7 +49,7 @@ Fordonen är enkla 3D-modeller med fönster. Husen har skuggor och tunna kanter.
 
 Tidsfältet längst ned visar modellens tid. Som standard visas **Nu**. Med reglaget väljer man en annan tid under dagen, och med uppspelningsknappen går ett dygn på knappt 40 sekunder.
 
-- **Solen** står där den står över Göteborg vid den tiden och det datumet (beräknad med astronomiska formler). Skuggorna följer den. Reglagets bakgrund visar när det är ljust.
+- **Solen** står där den står över Göteborg vid den tiden och det datumet (beräknad med astronomiska formler). Skuggorna följer den. Reglagets bakgrund visar när det är ljust. Efter solnedgången lyser ett mjukt ljus från söder, så att modellen syns lika bra på kvällen.
 - **Simulerade värden** (biltrafik, gående, spårvagnar per timme vid Kungsportsplatsen) följer sina dygnsprofiler. Antalet bilar och gående i modellen ändras.
 - **Realtidsdata** finns bara för just nu. Vid en annan tid döljs trafikmätningarna, radarn och fordonens positioner. Lagren märks "Visas vid Nu", och panelen för korsningen visar typiska värden märkta som simulerade.
 

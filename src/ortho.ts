@@ -6,7 +6,7 @@ import * as THREE from 'three';
 export function loadOrtho(url: string): Promise<THREE.Texture> {
   return new THREE.TextureLoader().loadAsync(url).then(t => {
     t.colorSpace = THREE.SRGBColorSpace; t.flipY = false;
-    t.anisotropy = 8; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+    t.anisotropy = 4; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
     return t;
   });
 }
@@ -24,7 +24,7 @@ export function withOrtho(mat: THREE.MeshLambertMaterial, tex: THREE.Texture, ha
       .replace('#include <common>', '#include <common>\nuniform sampler2D tOrtho;\nuniform vec3 uOrtho;\nvarying vec2 vOrthoUv;\nvarying float vUp;')
       .replace('#include <color_fragment>', '#include <color_fragment>\n{ float inside = step(0.0, vOrthoUv.x) * step(vOrthoUv.x, 1.0) * step(0.0, vOrthoUv.y) * step(vOrthoUv.y, 1.0);\n' +
         '  vec3 ph = texture2D(tOrtho, vOrthoUv).rgb; float l = dot(ph, vec3(0.299, 0.587, 0.114));\n' +
-        '  ph = max(mix(vec3(l), ph, 1.35), 0.0) * uOrtho.z;\n' + // the photo is a hazy spring day: a little more colour
+        '  ph = clamp((mix(vec3(l), ph, 1.5) - 0.5) * 1.1 + 0.5, 0.0, 1.0) * uOrtho.z;\n' + // the photo is a hazy spring day: a little more colour
         '  diffuseColor.rgb = mix(diffuseColor.rgb, ph, vUp * inside); }');
   };
   mat.customProgramCacheKey = () => 'ortho';
