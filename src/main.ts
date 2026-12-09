@@ -13,6 +13,7 @@ import { TOUR, type TourCam } from './tour';
 import { clock as modelTime, sunPosition, hhmmOf } from './clock';
 import { loadOrtho, withOrtho } from './ortho';
 import { WaterLevel, Flood } from './water';
+import { AirQuality } from './air';
 import { visitors, parkInfo, type ParkData } from './park';
 import { Weather, fmtTime, fmtDay, REGION } from './weather';
 import { buildingInfo, roadInfo, utilInfo, tunnelInfo, stopInfo, SIGN, nf, type BInfo, type Info, type Row } from './info';
@@ -466,6 +467,7 @@ const KIND_DIST: Record<string, number> = { street: 850, addr: 230 };
 let bInfo: BInfo[] = []; let rInfo: [number, string | null, string, string | null, string | null, number, number | string][] = [];
 let bMesh: THREE.Mesh | null = null, rMesh: THREE.Mesh | null = null;
 let weather: Weather | null = null;
+let air: AirQuality | null = null;
 let wl: WaterLevel | null = null, flood: Flood | null = null, riverMesh: THREE.Mesh | null = null;
 const floodCard = () => flood!.info(terrain, bInfo.map(b => b.ground), wl?.level ?? null);
 // Number on top of each traffic measurement bar (vehicles per hour, Trafikverket).
@@ -588,6 +590,7 @@ function infoFor(hit: THREE.Intersection, layer: LayerKey, peek = false): Info |
     case 'sign': {
       const s = o.userData.items[id]; return { title: SIGN[s[3]] ?? 'Skylt', prov: 'measured', rows: [['Läge', 'OpenStreetMap', 'measured']], note: 'Signaler och vägmärken som är registrerade i OpenStreetMap. Alla vägmärken i området är inte registrerade.' };
     }
+    case 'air': return air ? air.info() : null;
     case 'flood': if (flood && flood.level > 0) return floodCard(); return null;
     case 'water': case 'ground': {
       const lc = terrain.lc[Math.round((p.z + half) / terrain.step) * terrain.n + Math.round((p.x + half) / terrain.step)];
@@ -739,7 +742,7 @@ const ray = new THREE.Raycaster(); const ndc = new THREE.Vector2(); let down: [n
 canvas.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
 // What is under a screen point. Only layers that are fully on (not dimmed) count. A small ring of
 // offsets makes thin objects (pipes, signs, cars) easy to hit; off-centre rays only count for small objects.
-const SMALL = ['util', 'sign', 'lamp', 'car', 'ped', 'visitor', 'signal', 'stop', 'tree', 'tunnel', 'flow', 'vehicle', 'msign'];
+const SMALL = ['air', 'util', 'sign', 'lamp', 'car', 'ped', 'visitor', 'signal', 'stop', 'tree', 'tunnel', 'flow', 'vehicle', 'msign'];
 function pickAt(cx: number, cy: number, peek: boolean, ring = 20): { info: Info; layer: LayerKey; point: THREE.Vector3 } | null {
   const r = canvas.getBoundingClientRect();
   const active = ORDER.filter(k => mode(k) === 'on').map(k => G[k]);
@@ -954,6 +957,23 @@ async function load() {
   G.vader.add(weather.group);
   weather.onUpdate = () => { refreshWeatherLabels(); parkPeds?.setCount(visitorCount()); if (current?.eyebrow === 'Park') showInfo(parkCard(), null, true); if (dimmed.vader) { dimmed.vader = false; applyDim(G.vader, true); dimmed.vader = true; } if (state.focus === 'vader' && !current) renderInfo(); };
   weather.refresh();
+  // Air quality at Femman, on the roof of the building it sits on.
+  {
+    air = new AirQuality(sd.origin, (x, z) => terrain.at(x, z), 0);
+    // Highest roof within 30 m: the station sits on the roof of Femmanhuset.
+    { const rc = new THREE.Raycaster(new THREE.Vector3(air.x, 500, air.z), new THREE.Vector3(0, -1, 0));
+      bMesh!.updateWorldMatrix(true, false); const inv = G.hus.matrixWorld.clone().invert();
+      rc.ray.applyMatrix4(G.hus.matrixWorld); const h = rc.intersectObject(bMesh!)[0];
+      if (h) air.y = h.point.applyMatrix4(inv).y; }
+    air.mesh.position.y = air.y + 3;
+    G.hus.add(air.mesh);
+    air.onUpdate = () => {
+      for (let i = LABELS.length - 1; i >= 0; i--) if (LABELS[i].k === 'air') { LABELS[i].el.remove(); LABELS.splice(i, 1); }
+      const t = air!.label(); if (t) { addLabel({ t, x: air!.x, y: air!.y + 10, z: air!.z, g: 'hus', k: 'air', lv: 0, prio: 3 }); LABELS.sort((a, b) => a.prio - b.prio); }
+      if (current?.eyebrow === 'Luftkvalitet') showInfo(air!.info(), 'hus', true);
+    };
+    air.refresh(); setInterval(() => { if (!document.hidden) air!.refresh(); }, 15 * 60 * 1000);
+  }
   setInterval(() => { if (!document.hidden) weather!.refresh(); }, 5 * 60 * 1000);
 
   sd.labels.forEach(l => addLabel({ ...l, g: l.g as LayerKey }));

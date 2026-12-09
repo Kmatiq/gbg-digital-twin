@@ -357,3 +357,4 @@ body.moved #hint,body.touring #hint{opacity:0}
   body.sheet #timebar{display:none}
 }
 .lbl.water{color:#1d5f8c;border-color:rgba(29,95,140,.45);font-size:10.5px}
+.lbl.air{color:#0b6e60;border-color:rgba(11,127,117,.45);font-size:10.5px}

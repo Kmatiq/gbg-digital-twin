@@ -90,9 +90,23 @@ export const SOURCES: Source[] = [
   },
   {
     name: 'Kollektivtrafik i realtid', owner: 'Västtrafik', prov: 'measured', live: true, status: 'transit',
-    use: 'Spårvagnarnas och bussarnas positioner, avgångar från hållplatserna och antalet avgångar vid Kungsportsplatsen.',
+    use: 'Spårvagnarnas, bussarnas och Älvsnabbens positioner, avgångar från hållplatserna och antalet avgångar vid Kungsportsplatsen.',
     layers: 'Kollektivtrafik, panelen för Kungsportsplatsen', fetch: 'Positioner hämtas var tionde sekund och avgångar varje minut, via mellanservern.',
     licence: ['Västtrafiks användarvillkor, ange källan', 'https://developer.vasttrafik.se/'], url: 'https://developer.vasttrafik.se/'
+  },
+  {
+    name: 'Vattenstånd i Göta älv', owner: 'Sjöfartsverket, via SMHI', prov: 'measured', live: true,
+    use: 'Vattenståndet vid Hisingsbron. Älvens yta i modellen ligger på den uppmätta nivån, och scenariot Högvatten jämförs med den.',
+    layers: 'Mark och vatten', fetch: 'Minutvärden i höjdsystemet RH 2000, hämtas var femte minut direkt från SMHI.',
+    licence: CCBY, url: 'https://www.smhi.se/data/oceanografi',
+    note: 'De senaste värdena är ännu inte granskade. Scenariot Högvatten är förenklat: allt som ligger lägre än den valda nivån visas som vatten, utan skydd, pumpar eller avrinning.'
+  },
+  {
+    name: 'Luftkvalitet vid Femman', owner: 'Göteborgs Stad, via SMHI:s datavärdskap för luftkvalitet', prov: 'measured', live: true,
+    use: 'Timvärden för kvävedioxid (NO₂), PM10 och PM2,5 från mätstationen på Femmanhusets tak i Nordstan.',
+    layers: 'Byggnader (markör på taket)', fetch: 'Hämtas var femtonde minut direkt från SMHI. Senaste dygnet används för dygnsmedel.',
+    licence: CCBY, url: 'https://www.smhi.se/data/luftkvalitet/datavardskap-luftkvalitet',
+    note: 'Värdena är preliminära och granskas i efterhand. Licensen följer SMHI:s villkor för öppna data (CC BY 4.0). Datavärdskapets eget gränssnitt anger ingen licens.'
   },
   {
     name: 'Vägmärken i gatubilder', owner: 'Mapillary', prov: 'derived', live: true, status: 'signs',

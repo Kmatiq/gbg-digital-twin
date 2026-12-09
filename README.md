@@ -65,6 +65,13 @@ Knappen **Datakällor** (på telefon under **Visning**) visar alla öppna datak�
 - **Vägmärken från Mapillary:** cirka 380 skyltar i lagret Gator, igenkända automatiskt i gatubilder. De står på stolpar i verklig storlek och vänds åt det håll de står. Skyltar på samma stolpe staplas, och dubbletter tas bort. Varningsmärken, väjningsplikt, stopp och parkeringsförbud använder de svenska officiella ritningarna. Huvudled, hastighet, parkering och tilläggstavlor ritas i svensk utformning. Text på skyltarna kan inte läsas av och visas inte. När man zoomar ut växer skyltarna upp till dubbel storlek för att synas. De märks Beräknad.
 - **Västtrafik i realtid:** spårvagnar och bussar rör sig i lagret Kollektivtrafik (positioner var tionde sekund). Tryck på en hållplats för nästa avgångar. Vid Kungsportsplatsen visas verkliga avgångar per timme i stället för simulerade.
 
+## Vatten, luft och båtar
+
+- **Älvsnabben i realtid:** färjorna över älven visas i lagret Kollektivtrafik. Båtar utanför plattan får en etikett vid kanten med riktning och avstånd.
+- **Vattenstånd i Göta älv:** mätt varje minut vid Hisingsbron (Sjöfartsverket via SMHI). Älvens yta ligger på den uppmätta nivån. Tryck på älven för kortet.
+- **Högvatten, tänk om:** reglage under Visning, 0–4 m över RH 2000. Allt lägre än nivån visas under ett blått vattenplan, och kortet visar översvämmad yta och antal hus. Förenklat och märkt som beräknat.
+- **Luftkvalitet vid Femman:** NO₂, PM10 och PM2,5 varje timme från Göteborgs Stads mätstation på Femmanhusets tak (via SMHI). Preliminära värden. Markör på taket.
+
 - Acceptanskontroll: [docs/acceptans.md](docs/acceptans.md). Sju landmärken ligger inom 1 m från baskartan.
 
 ## Teknikval: Three.js i stället för CesiumJS
@@ -105,7 +112,8 @@ Detaljer, verifiering och bearbetning finns i [docs/datakallor.md](docs/datakall
 - **Trafikverket**: trafikflöden (TrafficFlow), CC0. Källa: Trafikverket.
 - **Västtrafik**: fordonspositioner och avgångar i realtid (Planera Resa v4), enligt Västtrafiks användarvillkor. Källa: Västtrafik.
 - **Mapillary**: vägmärken igenkända i gatubilder, CC BY-SA 4.0. Källa: Mapillary. Skyltsymboler: svenska vägmärken enligt vägmärkesförordningen (Wikimedia Commons, allmän handling), i övrigt mapillary_sprite_source (MIT).
-- **SMHI**: nederbördsradar, observationer och snödjup, CC BY 4.0. Källa: SMHI.
+- **SMHI**: nederbördsradar, observationer, snödjup och vattenstånd (mätt av Sjöfartsverket), CC BY 4.0. Källa: SMHI.
+- **Luftkvalitet**: Göteborgs Stads mätningar vid Femman via SMHI:s datavärdskap för luftkvalitet, CC BY 4.0. Källa: SMHI och Göteborgs Stad.
 - **Göteborgs Stad**: baskarta, höjdmodell 2022 och ortofoto 2021, CC0. Källa: Göteborgs Stad, Stadsbyggnadsförvaltningen.
 - **SGU**: jordartskarta 1:25 000, jorddjupsmodell, berggrundskarta 1:50 000, CC0. Källa: Sveriges geologiska undersökning.
 - **OpenStreetMap**: © OpenStreetMaps bidragsgivare, ODbL 1.0. Härledda geometrier i `public/data/` omfattas av ODbL.
