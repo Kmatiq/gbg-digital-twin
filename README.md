@@ -7,7 +7,7 @@ En interaktiv 3D-modell av centrala Göteborg (5 × 5 km kring Nordstan och Kung
 
 ## Status: etapp 1, riktig stad
 
-- 2 609 hus med riktiga fotavtryck. 2 055 har höjd beräknad ur baskartans uppmätta takkonturer minus höjdmodellen. Tryck på ett hus för att se dess siffror och källa.
+- 9 612 hus med riktiga fotavtryck. 8 930 av dem (93 %) har höjd beräknad ur baskartans uppmätta takkonturer minus höjdmodellen, 228 har höjd eller våningsantal i OpenStreetMap, 361 har en höjd uppskattad ur uppmätta grannhus (märkt simulerad) och 93 har schablonhöjd. Tryck på ett hus för att se dess siffror och källa.
 - **Takformer:** 31 hus med flera takhöjder (till exempel Nordstan och Centralhuset) delas upp efter baskartans uppmätta takkonturer. 33 hus med taktyp i OpenStreetMap får sadeltak, valmat tak, mansardtak eller pyramidtak, och takfärg där den finns. Övriga tak är platta, eftersom öppna data om takens lutning saknas. Lantmäteriets laserdata (CC BY 4.0) kräver inloggning och kan ge riktiga takformer om filerna laddas upp.
 - **Flygfoto** (Göteborgs Stads ortofoto 2021, CC0) på marken och på husens tak, så att gator, parker, vatten och takens färger är verkliga. 412 hus har fasadfärg eller fasadmaterial (till exempel tegel eller glas) från OpenStreetMap. Övriga hus har en ljus neutral färg, eftersom fasadfärger saknas i öppna data. Flygfotot visas med något förstärkta färger. `scripts/fetch-rasters.mjs` hämtar med `scripts/fetch-zip-range.py` bara de 36 kilometerrutor som behövs ur stadens paket på flera GB (höjdmodell och ortofoto), och `scripts/build-ortho.mjs` skriver ett översiktsfoto `public/data/ortho.jpg` (4096 × 4096 pixlar, cirka 1,2 m per pixel, 6,2 MB; 2048 pixlar och 1,7 MB för telefoner) och ett skarpt foto per ruta i `public/data/tiles/` (2048 pixlar per kilometer, 0,5 m per pixel, cirka 1,4 MB; 1024 pixlar för telefoner).
 - Markyta från laserskannad höjdmodell (6 m rutnät), vatten, parker, 9 954 uppmätta träd.
@@ -72,7 +72,16 @@ Knappen **Datakällor** (på telefon under **Visning**) visar alla öppna datak�
 - **Högvatten, tänk om:** reglage under Visning, 0–4 m över RH 2000. Allt lägre än nivån visas under ett blått vattenplan, och kortet visar översvämmad yta och antal hus. Förenklat och märkt som beräknat.
 - **Luftkvalitet vid Femman:** NO₂, PM10 och PM2,5 varje timme från Göteborgs Stads mätstation på Femmanhusets tak (via SMHI). Preliminära värden. Markör på taket.
 
-- Acceptanskontroll: [docs/acceptans.md](docs/acceptans.md). Sju landmärken ligger inom 1 m från baskartan.
+- **Acceptanskontroll:** [docs/acceptans.md](docs/acceptans.md) genereras av `npm run data:accept` och misslyckas om ett krav inte uppfylls. Den mäter sju landmärken och ett stickprov på 250 hus över hela området mot baskartan (median 0,55 m, 90:e percentil 2,49 m), jämför höjder mot våningsantal och angivna höjder i OpenStreetMap, kontrollerar dataintegritet och att exporterna ligger rätt (under 0,1 m).
+- **Röktest i webbläsare:** `.github/workflows/smoke.yml` bygger appen vid varje push till `main`, öppnar den i en headless Chromium och kontrollerar att sidan laddar utan fel, att detaljrutor laddas vid Kungsportsplatsen och att ett hus går att trycka på (`npm run test:smoke` lokalt). Testet körs separat och stoppar inte publiceringen.
+
+## Export i standardformat
+
+Husen exporteras vid varje databygge så att de kan användas i andra verktyg (till exempel Cesium, ArcGIS, QGIS eller FME):
+
+- **3D Tiles 1.1** (OGC Community Standard): [`data/3dtiles/tileset.json`](https://kmatiq.github.io/gbg-digital-twin/data/3dtiles/tileset.json). 25 rutor, var och en med ett enkelt block (LOD1) och detaljerade hus med takformer (ersätter blocken på nära håll). Placeras på jordklotet med ellipsoidhöjd = RH 2000 + 35,77 m (geoidhöjd ur Lantmäteriets SWEN17_RH2000 mitt i området) och lokal meridiankonvergens per ruta. Avvikelse mot källkoordinaterna under 0,01 m. Validerad med `3d-tiles-validator` 0.6 (0 fel, 0 varningar) och kontrollerad i CesiumJS.
+- **CityJSON 2.0** (OGC Community Standard, omvandlingsbar till CityGML 3.0 med `citygml-tools`): [`data/buildings.city.json`](https://kmatiq.github.io/gbg-digital-twin/data/buildings.city.json), 9,1 MB. Varje hus är en `Building` med LOD 1.2-solid i SWEREF 99 12 00 + RH 2000 (EPSG:5846, centimeterprecision), hus i flera separata delar får en `BuildingPart` per del. Attribut: höjd, höjdkälla, ursprung (`measured`/`derived`/`simulated`), OSM-id och byggnadstyp samt namn, adress, byggår och våningsantal där de finns. Validerad med `cjval` 0.10.
+- Licens: geometrier från OpenStreetMap (ODbL 1.0), höjder från Göteborgs Stads baskarta och höjdmodell (CC0). Ange "© OpenStreetMaps bidragsgivare, Göteborgs Stad".
 
 ## Teknikval: Three.js i stället för CesiumJS
 
@@ -104,9 +113,10 @@ Förprocessad data ligger i `public/data/`. Så här bygger du om den från käl
 npm run data:fetch   # baskarta (~700 MB), OSM i rutor -> data-raw/
 npm run data:rasters # höjdmodell och ortofoto: bara de km-rutor som behövs -> data-raw/
 npm run data:sgu     # SGU via WMS
-npm run data:build   # -> public/data/ (terrain.bin, scene.json, buildings_lo.glb, buildings.json, tiles/{k}.glb och .json)
+npm run data:build   # -> public/data/ (terrain.bin, scene.json, buildings_lo.glb, buildings.json, tiles/{k}.glb och .json, 3dtiles/, buildings.city.json)
 npm run data:ortho   # flygfoto -> public/data/ortho.jpg, ortho_2k.jpg och tiles/{k}.jpg
-npm run data:accept  # acceptanskontroll
+npm run data:accept  # acceptanskontroll -> docs/acceptans.md
+npm run test:smoke   # röktest mot vite preview (kräver playwright)
 ```
 
 ## Publicering

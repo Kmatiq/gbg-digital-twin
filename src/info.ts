@@ -8,7 +8,7 @@ export interface BInfo {
   id: string; name: string | null; height: number; ground: number; src: string; triStart: number; triCount: number;
   x: number; z: number; kind: string; area: number; addr: string | null; year: string | null; levels: number | null; top: number;
   parts: number | null; lowTop: number | null; roofShape: string | null; roofHeight: number | null; roofTagged: boolean | null; facade: boolean | null;
-  tile: number; loStart: number; loCount: number;
+  tile: number; loStart: number; loCount: number; near: number; tagH: number | null;
 }
 
 const nf = (v: number, d = 1) => v.toLocaleString('sv-SE', { maximumFractionDigits: d, minimumFractionDigits: d });
@@ -26,6 +26,7 @@ const HEIGHT_SRC: Record<string, [string, Provenance]> = {
   baskarta: ['Takhöjd uppmätt i Göteborgs Stads baskarta minus markhöjd ur höjdmodellen', 'derived'],
   'osm-height': ['Höjd angiven i OpenStreetMap', 'measured'],
   'osm-levels': ['Uppskattad ur antal våningar i OpenStreetMap', 'derived'],
+  nearby: ['Uppgift saknas. Höjden är uppskattad som medianen för uppmätta hus av samma typ och storlek i närheten', 'simulated'],
   fallback: ['Uppgift saknas, byggnaden visas med en schablonhöjd på 6 meter', 'simulated']
 };
 
@@ -33,7 +34,7 @@ export function buildingInfo(b: BInfo): Info {
   const [srcText, hProv] = HEIGHT_SRC[b.src] ?? [b.src, 'derived'];
   const floors = b.levels ?? Math.max(1, Math.round((b.height - (b.roofHeight ?? 0) - 1) / 3.2));
   const kind = KIND[b.kind] ?? 'Byggnad';
-  const heightText = b.src === 'fallback' ? 'Uppgift saknas' : `cirka ${Math.round(b.height)} meter${b.parts ? ' i högsta delen' : b.roofShape ? ' till nocken' : ''} (${b.levels ? '' : 'cirka '}${floors} våningar)`;
+  const heightText = b.src === 'fallback' ? 'Uppgift saknas' : b.src === 'nearby' ? `uppskattad till cirka ${Math.round(b.height)} meter` : `cirka ${Math.round(b.height)} meter${b.parts ? ' i högsta delen' : b.roofShape ? ' till nocken' : ''} (${b.levels ? '' : 'cirka '}${floors} våningar)`;
   const rows: Row[] = [['Höjd', heightText, hProv]];
   const shape = b.roofShape ? ROOF_SHAPE[b.roofShape] : null;
   if (b.parts) rows.push(['Tak', `${b.parts} nivåer, uppmätta`, 'measured']);
@@ -57,7 +58,7 @@ export function buildingInfo(b: BInfo): Info {
       ...roofDetails,
       ['Fotavtryck', `${b.area.toLocaleString('sv-SE')} m²`, 'measured']
     ],
-    note: `Höjd: ${srcText}. Byggnadens utbredning kommer från OpenStreetMap (${b.id}).${roofNote} Höjder anges i höjdsystemet RH 2000.`
+    note: `Höjd: ${srcText}${b.near === 1 ? ' (takkonturen är matchad mot fotavtrycket med tolerans, eftersom de ligger något förskjutna)' : b.near === 2 ? ' (takpunkter inom 2,5 m från fotavtrycket, matchade med tolerans)' : ''}. Byggnadens utbredning kommer från OpenStreetMap (${b.id}).${roofNote} Höjder anges i höjdsystemet RH 2000.`
   };
 }
 

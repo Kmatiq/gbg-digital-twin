@@ -13,7 +13,8 @@
     "data:build": "node scripts/build-data.mjs",
     "data:rasters": "node scripts/fetch-rasters.mjs",
     "data:ortho": "node scripts/fetch-rasters.mjs orto && node scripts/build-ortho.mjs",
-    "data:accept": "node scripts/acceptance.mjs"
+    "data:accept": "node scripts/acceptance.mjs",
+    "test:smoke": "node scripts/smoke.mjs"
   },
   "dependencies": {
     "three": "^0.170.0"

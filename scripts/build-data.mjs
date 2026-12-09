@@ -10,12 +10,14 @@
 //
 // Local scene frame: x = E - ORIGIN_E, y = height (m, RH 2000), z = -(N - ORIGIN_N).
 import fs from 'node:fs';
+import pc from 'polygon-clipping';
 import earcut from 'earcut';
 import { fromFile } from 'geotiff';
 import { BBOX, ORIGIN, SIZE, TILE, RAW, OUT, wgsTo3007, sweref3006To3007, s3007ToWgs } from './lib/config.mjs';
 import { readLayer, readShp } from './lib/shp.mjs';
 import { loadOsm, areas } from './lib/osm.mjs';
 import { writeGlb, MeshBuilder } from './lib/glb.mjs';
+import { write3dTiles, writeCityJson } from './lib/export.mjs';
 import { footprintMP, roofOutlines, steppedParts, pitchedRoof, crossings, roofColour, facadeColour, ROOF_SHAPES } from './lib/roofs.mjs';
 
 fs.mkdirSync(OUT, { recursive: true });
@@ -255,7 +257,27 @@ const LANDMARKS = new Map([
   ['w13704178', 'Centralhuset'], ['w72231334', 'Clarion Hotel Post']
 ]);
 const bAreas = areas(osm, t => t.building && t.building !== 'no' && t.building !== 'construction' || t['building:part']);
-const buildings = []; const stats = { baskarta: 0, osmHeight: 0, osmLevels: 0, fallback: 0 };
+const buildings = []; const stats = { baskarta: 0, baskartaNear: 0, osmHeight: 0, osmLevels: 0, nearby: 0, fallback: 0 };
+// Second chance for the measured roof when the OSM footprint and the baskarta roof outline are offset
+// by a metre or two: a closed roof outline that mostly overlaps the footprint, else roof vertices within 2.5 m.
+function nearRoof(outer, inner, bb, area, ground) {
+  const fp = outer.map(r => [r, ...inner.filter(h => pointInRing(h[0][0], h[0][1], r))]);
+  let best = null;
+  for (const o of outlines) {
+    if (o.bb[2] < bb[0] || o.bb[0] > bb[2] || o.bb[3] < bb[1] || o.bb[1] > bb[3]) continue;
+    let inter; try { inter = pc.intersection(fp, [[o.ring]]); } catch { continue; }
+    const a = inter.reduce((s, poly) => s + poly.reduce((t, r, k) => t + (k ? -1 : 1) * Math.abs(ringArea(r)), 0), 0);
+    if (a >= 0.5 * Math.min(o.area, area) && (!best || a > best.a)) best = { a, z: o.z };
+  }
+  if (best && best.z - ground > 1.5) return [best.z, 1];
+  const zs = [];
+  for (let cx = Math.floor((bb[0] - 2.5) / ROOF_CELL); cx <= Math.floor((bb[2] + 2.5) / ROOF_CELL); cx++)
+    for (let cy = Math.floor((bb[1] - 2.5) / ROOF_CELL); cy <= Math.floor((bb[3] + 2.5) / ROOF_CELL); cy++)
+      for (const [x, y, z] of roofIdx.get(cx + ',' + cy) || [])
+        if (pointInPoly(x, y, outer, inner) || outer.some(r => distToRing(x, y, r) < 2.5)) zs.push(z);
+  if (zs.length >= 2) { const z = percentile(zs, 0.5); if (z - ground > 1.5) return [z, 2]; }
+  return null;
+}
 for (const a of bAreas) {
   const isPart = !!a.tags['building:part'] && !a.tags.building;
   if (isPart) continue; // v1: whole buildings only
@@ -278,11 +300,12 @@ for (const a of bAreas) {
     for (let cy = Math.floor((bb[1] - 1.5) / ROOF_CELL); cy <= Math.floor((bb[3] + 1.5) / ROOF_CELL); cy++)
       for (const [x, y, z] of roofIdx.get(cx + ',' + cy) || [])
         if (pointInPoly(x, y, outer, inner) || outer.some(r => distToRing(x, y, r) < 1.0)) zs.push(z);
-  let top, src;
+  let top, src, nz, near = false;
   const tagH = parseFloat(a.tags.height), lv = parseFloat(a.tags['building:levels']);
   if (zs.length >= 3 && percentile(zs, area > 3000 ? 0.6 : 0.85) - ground > 1.5) {
     top = percentile(zs, area > 3000 ? 0.6 : 0.85); src = 'baskarta'; stats.baskarta++;
-  } else if (tagH > 1) { top = ground + tagH; src = 'osm-height'; stats.osmHeight++; }
+  } else if ((nz = nearRoof(outer, inner, bb, area, ground)) != null) { top = nz[0]; src = 'baskarta'; near = nz[1]; stats.baskarta++; stats.baskartaNear++; }
+  else if (tagH > 1) { top = ground + tagH; src = 'osm-height'; stats.osmHeight++; }
   else if (lv > 0) { top = ground + lv * 3.2 + 1; src = 'osm-levels'; stats.osmLevels++; }
   else { top = ground + 6; src = 'fallback'; stats.fallback++; }
   const name = a.tags.name || LANDMARKS.get(a.id) || null;
@@ -299,8 +322,30 @@ for (const a of bAreas) {
   }
   if (parts) { stats.stepped = (stats.stepped || 0) + 1; top = Math.max(...parts.map(p => p.z)); }
   if (pitched) { stats.pitched = (stats.pitched || 0) + 1; top = eave + pitched.h; }
-  buildings.push({ id: a.id, name, addr, year, levels: lv > 0 ? lv : null, kind: a.tags.building, outer, inner, ground, top, eave, src, area, landmark: LANDMARKS.has(a.id),
+  buildings.push({ id: a.id, name, addr, year, levels: lv > 0 ? lv : null, tagH: tagH > 1 ? tagH : null, near, kind: a.tags.building, outer, inner, ground, top, eave, src, area, landmark: LANDMARKS.has(a.id),
     parts, pitched, roofShape: pitched ? a.tags['roof:shape'] : null, roofCol: roofColour(a.tags, COL.building), facade: facadeColour(a.tags) });
+}
+// No height in any source: estimate from measured buildings of the same kind nearby (median of at least
+// five within 150 m, else 300 m). Still shown as an estimate, but closer to reality than a flat 6 m.
+{
+  const HOUSE = new Set(['house', 'detached', 'semidetached_house', 'terrace', 'villa', 'bungalow']);
+  const SMALL = new Set(['garage', 'garages', 'shed', 'roof', 'carport', 'hut', 'allotment_house', 'kiosk']);
+  const cls = b => HOUSE.has(b.kind) ? 'house' : SMALL.has(b.kind) ? 'small' : 'other';
+  const cen = b => { const r = b.outer[0]; return r.reduce((s, p) => [s[0] + p[0] / r.length, s[1] + p[1] / r.length], [0, 0]); };
+  const known = buildings.filter(b => b.src === 'baskarta' || b.src === 'osm-height').map(b => ({ c: cen(b), h: b.top - b.ground, k: cls(b), area: b.area }));
+  const grid = new Map(); for (const k of known) { const key = Math.floor(k.c[0] / 300) + ',' + Math.floor(k.c[1] / 300); (grid.get(key) || grid.set(key, []).get(key)).push(k); }
+  for (const b of buildings) {
+    if (b.src !== 'fallback') continue;
+    const c = cen(b), k = cls(b), gx = Math.floor(c[0] / 300), gy = Math.floor(c[1] / 300);
+    const cand = [];
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const q of grid.get((gx + dx) + ',' + (gy + dy)) || [])
+      if (q.k === k && q.area > b.area / 3 && q.area < b.area * 3) cand.push([Math.hypot(q.c[0] - c[0], q.c[1] - c[1]), q.h]);
+    let hs = cand.filter(q => q[0] < 150).map(q => q[1]); if (hs.length < 5) hs = cand.filter(q => q[0] < 300).map(q => q[1]);
+    if (hs.length < 5) continue;
+    const h = percentile(hs, 0.5);
+    b.top = b.ground + h; b.eave = b.pitched ? Math.max(b.ground + 2, b.top - b.pitched.h) : b.top;
+    b.src = 'nearby'; b.nearbyN = hs.length; stats.fallback--; stats.nearby++;
+  }
 }
 log('buildings', buildings.length, stats);
 
@@ -379,7 +424,7 @@ const bTile = [];
     const c = b.outer[0].reduce((s, p) => [s[0] + p[0], s[1] + p[1]], [0, 0]).map(v => v / b.outer[0].length);
     const k = tileOf(c[0], c[1]), mb = hi[k], ml = lo[k];
     const triStart = mb.triangles, loStart = ml.triangles;
-    const col = b.facade || (b.landmark ? COL.landmark : b.src === 'fallback' ? COL.estimated : COL.building);
+    const col = b.facade || (b.landmark ? COL.landmark : b.src === 'fallback' || b.src === 'nearby' ? COL.estimated : COL.building);
     if (b.facade) stats.facade = (stats.facade || 0) + 1;
     const base = b.ground - 2;
     const roofCol = b.roofCol || col.map(v => Math.min(255, Math.round(v * 1.06)));
@@ -394,10 +439,21 @@ const bTile = [];
     bTile.push(k);
     info.push([b.id, b.name, r1(b.top - b.ground), r1(b.ground), b.src, triStart, mb.triangles - triStart, r1(lx(c[0])), r1(lz(c[1])), b.kind, Math.round(b.area), b.addr, b.year, b.levels, r1(b.top),
       b.parts ? b.parts.length : null, b.parts ? r1(Math.min(...b.parts.map(p => p.z))) : null, b.roofShape, b.pitched ? r1(b.pitched.h) : null, b.pitched ? b.pitched.tagged : null, !!b.facade,
-      k, loStart, ml.triangles - loStart]);
+      k, loStart, ml.triangles - loStart, b.near || 0, b.tagH]);
   }
   const loSize = writeGlb(OUT + 'buildings_lo.glb', lo.filter(m => m.triangles).map(m => m.build()));
-  fs.writeFileSync(OUT + 'buildings.json', JSON.stringify({ fields: ['id', 'name', 'height', 'ground', 'src', 'triStart', 'triCount', 'x', 'z', 'kind', 'area', 'addr', 'year', 'levels', 'top', 'parts', 'lowTop', 'roofShape', 'roofHeight', 'roofTagged', 'facade', 'tile', 'loStart', 'loCount'], rows: info }));
+  // Standard formats for other tools (see scripts/lib/export.mjs).
+  {
+    const yr = perTile(() => [Infinity, -Infinity]);
+    buildings.forEach((b, i) => { const r = yr[bTile[i]]; r[0] = Math.min(r[0], b.ground - 2); r[1] = Math.max(r[1], b.top); });
+    const t3 = write3dTiles(OUT + '3dtiles', (x, n) => s3007ToWgs(ORIGIN[0] + x, ORIGIN[1] + n), perTile(k => ({
+      k, x0: -HALF + (k % TNX) * TILE, z0: -HALF + Math.floor(k / TNX) * TILE, size: TILE, yMin: isFinite(yr[k][0]) ? yr[k][0] : 0, yMax: isFinite(yr[k][1]) ? yr[k][1] : 1,
+      lo: lo[k].triangles ? lo[k].build() : null, hi: hi[k].triangles ? hi[k].build() : null })));
+    const cj = writeCityJson(OUT + 'buildings.city.json', buildings.map(b => ({ ...b, polys: b.outer.map(o => [o, ...b.inner.filter(h => pointInRing(h[0][0], h[0][1], o))]) })),
+      { bbox: BBOX, date: bkDate, title: 'Göteborg digital tvilling: byggnader LOD1 (5 × 5 km kring Nordstan)' });
+    log('3D Tiles', (t3 / 1e6).toFixed(1), 'MB; CityJSON', cj.objects, 'buildings', (cj.bytes / 1e6).toFixed(1), 'MB');
+  }
+  fs.writeFileSync(OUT + 'buildings.json', JSON.stringify({ fields: ['id', 'name', 'height', 'ground', 'src', 'triStart', 'triCount', 'x', 'z', 'kind', 'area', 'addr', 'year', 'levels', 'top', 'parts', 'lowTop', 'roofShape', 'roofHeight', 'roofTagged', 'facade', 'tile', 'loStart', 'loCount', 'near', 'tagH'], rows: info }));
   globalThis.hiBuildings = hi;
   log('facades from OSM', stats.facade || 0);
   log('buildings_lo.glb', (loSize / 1e6).toFixed(2), 'MB', lo.reduce((a, m) => a + m.triangles, 0), 'triangles; detail', hi.reduce((a, m) => a + m.triangles, 0), 'triangles');
