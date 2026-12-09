@@ -6,7 +6,7 @@ import { LAYERS, ORDER, PROV_LABEL, PROV_TEXT, icon, type LayerKey, type Provena
 import { BASE, Terrain, buildGeology, buildMark, buildStreetFurniture, buildTrees, buildTunnels, buildUtilities, type SceneData } from './build';
 import { Traffic, Pedestrians, buildStops, profileNow, SIGNAL_PLAN } from './transport';
 import { LiveFlow, JUNCTION, junctionInfo, pedsPerHour, barHeight } from './live';
-import { StreetSigns } from './signs';
+import { buildingMask, StreetSigns } from './signs';
 import { SOURCES, SIMULATED } from './sources';
 import { LiveTransit, departureRows, POLL_S, clock, type Departure } from './transit';
 import { TOUR, type TourCam } from './tour';
@@ -943,7 +943,8 @@ async function load() {
   live.refresh();
   setInterval(() => { if (!document.hidden) live!.refresh(); }, 2 * 60 * 1000);
   // Traffic signs recognised in street-level images (Mapillary).
-  msigns = new StreetSigns(sd, terrain);
+  bMesh!.updateWorldMatrix(true, false);
+  msigns = new StreetSigns(sd, terrain, buildingMask(bMesh!.geometry, new THREE.Matrix4().copy(bMesh!.matrixWorld).premultiply(G.hus.matrixWorld.clone().invert()), half));
   G.vagar.add(msigns.group);
   msigns.load().then(() => { if (dimmed.vagar) { dimmed.vagar = false; applyDim(G.vagar, true); dimmed.vagar = true; } });
   // Västtrafik: vehicle positions (kollektiv layer) and departures at Kungsportsplatsen.

@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import proj4 from 'proj4';
 import type { SceneData, Terrain } from './build';
-import type { Info } from './info';
+import type { Info, Row } from './info';
 import { PROXY } from './live';
 
 const KINDS = /^(regulatory|warning|information|complementary)--/;
@@ -38,10 +38,15 @@ const NAME: Record<string, string> = {
 };
 export const signName = (v: string) => NAME[v.replace(/--g\d+$/, '')] ?? CAT[v.split('--')[0]] ?? 'Vägmärke';
 
-export interface MSign { id: string; v: string; x: number; y: number; z: number; dir: number | null; first: number; last: number }
+export interface MSign { id: string; v: string; x: number; y: number; z: number; dir: number | null; first: number; last: number; moved?: number }
 
 // Real-world sizes (metres). Signs grow up to SCALE_MAX when seen from far away so they stay readable.
-const PLATE = 0.9, BOTTOM = 2.2, GAP = 0.06, SCALE_MAX = 2;
+const PLATE = 0.9, BOTTOM = 2.2, GAP = 0.06, SCALE_MAX = 5;
+// Detections last seen before this are likely outdated (early Mapillary imagery from 2014–2017).
+const MIN_SEEN = Date.parse('2018-01-01'), MIN_SEEN_TEMP = Date.parse('2025-06-01');
+// Direction signs carry place names that cannot be read from the detections, so they would show as blank arrows.
+const SKIP = /^information--general-directions/;
+const TEMP = /^warning--roadworks|temporary/;
 const ymd = (t: number) => new Date(t).toLocaleDateString('sv-SE', { year: 'numeric', month: 'long' });
 
 interface Post { x: number; y: number; z: number; yaw: number; signs: MSign[] }
@@ -57,7 +62,8 @@ export class StreetSigns {
   private scale = 0;
   private d = new THREE.Object3D();
 
-  constructor(private sd: SceneData, private terrain: Terrain) {}
+  moved = 0; dropped = 0;
+  constructor(private sd: SceneData, private terrain: Terrain, private blocked: ((x: number, z: number) => boolean) | null = null) {}
 
   async load() {
     try {
@@ -75,7 +81,9 @@ export class StreetSigns {
       for (const t of await Promise.all(tiles)) for (const r of t) if (!seen.has(r.id)) { seen.add(r.id); rows.push(r); }
       const half = this.sd.size / 2, all: MSign[] = [];
       for (const r of rows) {
-        if (!KINDS.test(r.object_value) || !source(r.object_value)) continue;
+        if (!KINDS.test(r.object_value) || SKIP.test(r.object_value) || !source(r.object_value)) continue;
+        const last = Date.parse(r.last_seen_at);
+        if (last < MIN_SEEN || (TEMP.test(r.object_value) && last < MIN_SEEN_TEMP)) continue;
         const [lon, lat] = r.geometry.coordinates;
         const [e, n] = proj4('EPSG:4326', 'EPSG:3007', [lon, lat]);
         const x = e - this.sd.origin[0], z = -(n - this.sd.origin[1]);
@@ -84,7 +92,16 @@ export class StreetSigns {
       }
       // The same sign is often detected more than once: keep the most recently seen of each type within 5 m.
       all.sort((a, b) => b.last - a.last);
-      for (const s of all) if (!this.signs.some(t => t.v === s.v && Math.hypot(t.x - s.x, t.z - s.z) < 5)) this.signs.push(s);
+      for (const s of all) if (!this.signs.some(t => t.v === s.v && Math.hypot(t.x - s.x, t.z - s.z) < 8)) this.signs.push(s);
+      // Positions are triangulated from photos and can land inside a building: move those to the nearest free spot.
+      if (this.blocked) this.signs = this.signs.filter(s => {
+        if (!this.blocked!(s.x, s.z)) return true;
+        for (let r = 1; r <= 12; r++) for (let k = 0; k < 16; k++) {
+          const a = k * Math.PI / 8, x = s.x + r * Math.cos(a), z = s.z + r * Math.sin(a);
+          if (!this.blocked!(x, z)) { s.x = x + 0.6 * Math.cos(a); s.z = z + 0.6 * Math.sin(a); s.y = this.terrain.at(s.x, s.z); s.moved = Math.round(r + 0.6); this.moved++; return true; }
+        }
+        this.dropped++; return false;
+      });
       this.makePosts();
       await this.build();
     } catch (e) { this.error = (e as Error).message; }
@@ -137,10 +154,12 @@ export class StreetSigns {
       d.position.set(p.x, p.y, p.z); d.rotation.set(0, 0, 0); d.scale.set(f, (p as Post & { top: number }).top * f, f); d.updateMatrix(); this.postMesh!.setMatrixAt(i, d.matrix);
     });
     this.postMesh!.instanceMatrix.needsUpdate = true; this.postMesh!.boundingSphere = null;
+    const tilt = Math.min(1, (f - 1) / (SCALE_MAX - 1)) * 1.1;
     for (const [m, slots] of this.slots) {
       const back = !!m.userData.back;
       slots.forEach((sl, k) => {
-        d.position.set(sl.post.x, sl.post.y + sl.off * f, sl.post.z); d.rotation.set(0, sl.post.yaw, 0); d.scale.setScalar(f);
+        // Seen from above, upright plates are edge-on and vanish: tilt them back towards the sky as the camera pulls out.
+        d.position.set(sl.post.x, sl.post.y + sl.off * f, sl.post.z); d.rotation.set(0, sl.post.yaw, 0); d.rotateX(-tilt); d.scale.setScalar(f);
         d.translateZ(back ? 0.035 * f : 0.065 * f); if (back) d.rotateY(Math.PI);
         d.updateMatrix(); m.setMatrixAt(k, d.matrix);
       });
@@ -152,7 +171,8 @@ export class StreetSigns {
   // Called every frame with the camera distance to its target.
   update(dist: number) {
     if (!this.postMesh) return;
-    const f = Math.min(SCALE_MAX, Math.max(1, dist / 120));
+    const f = Math.min(SCALE_MAX, Math.max(1, dist / 50));
+    this.group.visible = dist < 800; // at overview distance the signs are only noise
     if (Math.abs(f - this.scale) / this.scale > 0.04) this.layout(f);
   }
 
@@ -160,7 +180,7 @@ export class StreetSigns {
     const cat = CAT[s.v.split('--')[0]], src = source(s.v)!;
     return {
       title: signName(s.v), sub: cat, prov: 'derived',
-      rows: [['Läge och typ', 'Igenkänd i gatubilder', 'derived'], ['Senast sedd', ymd(s.last), 'derived']],
+      rows: [['Läge och typ', 'Igenkänd i gatubilder', 'derived'], ['Senast sedd', ymd(s.last), 'derived'], ...(s.moved ? [['Flyttad', `${s.moved} m, ut från en byggnad`, 'derived'] as Row] : [])],
       details: [['Först sedd', ymd(s.first), 'derived'], ['Symbol', src.kind === 'se' ? 'Svenskt vägmärke ' + src.file : 'Schematisk', 'derived'], ['Mapillary-id', s.id, 'derived']],
       note: 'Vägmärket har känts igen automatiskt i gatubilder som tagits av privatpersoner och företag. Läget och typen kan vara fel, och skylten kan ha tagits bort sedan den fotograferades. Text och värden på skylten, till exempel tider, känns inte igen och visas därför inte. Göteborgs Stad har ett eget register över alla vägmärken, men det är inte öppna data. Källa: Mapillary (CC BY-SA 4.0). Symboler: svenska vägmärken enligt vägmärkesförordningen, i övrigt mapillary_sprite_source (MIT) eller ritade schematiskt.'
     };
@@ -266,4 +286,24 @@ function directions(g: CanvasRenderingContext2D) { // blue local direction sign,
 }
 function round(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+}
+
+// 1 m grid of where buildings stand, rasterised from the building mesh's roof and floor triangles.
+export function buildingMask(geo: THREE.BufferGeometry, m: THREE.Matrix4, half: number): (x: number, z: number) => boolean {
+  const N = Math.ceil(2 * half), grid = new Uint8Array(N * N), pos = geo.attributes.position, idx = geo.index;
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3(), e = new THREE.Vector3();
+  const count = idx ? idx.count : pos.count, at = (i: number) => idx ? idx.getX(i) : i;
+  for (let t = 0; t < count; t += 3) {
+    a.fromBufferAttribute(pos, at(t)).applyMatrix4(m); b.fromBufferAttribute(pos, at(t + 1)).applyMatrix4(m); c.fromBufferAttribute(pos, at(t + 2)).applyMatrix4(m);
+    n.subVectors(b, a).cross(e.subVectors(c, a)); if (Math.abs(n.y) < 0.2 * n.length()) continue; // walls
+    const x0 = Math.max(0, Math.floor(Math.min(a.x, b.x, c.x) + half)), x1 = Math.min(N - 1, Math.ceil(Math.max(a.x, b.x, c.x) + half));
+    const z0 = Math.max(0, Math.floor(Math.min(a.z, b.z, c.z) + half)), z1 = Math.min(N - 1, Math.ceil(Math.max(a.z, b.z, c.z) + half));
+    const d = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z); if (!d) continue;
+    for (let j = z0; j <= z1; j++) for (let i = x0; i <= x1; i++) {
+      const px = i - half + 0.5, pz = j - half + 0.5;
+      const l1 = ((b.z - c.z) * (px - c.x) + (c.x - b.x) * (pz - c.z)) / d, l2 = ((c.z - a.z) * (px - c.x) + (a.x - c.x) * (pz - c.z)) / d;
+      if (l1 >= -0.02 && l2 >= -0.02 && l1 + l2 <= 1.02) grid[j * N + i] = 1;
+    }
+  }
+  return (x, z) => { const i = Math.floor(x + half), j = Math.floor(z + half); return i >= 0 && j >= 0 && i < N && j < N && grid[j * N + i] === 1; };
 }
