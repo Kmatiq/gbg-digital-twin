@@ -46,7 +46,9 @@ scene.fog = new THREE.Fog(0xb7cde0, 4200, 9000);
 const camera = new THREE.PerspectiveCamera(38, 1, 5, 120000);
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true; controls.dampingFactor = 0.08;
-controls.minDistance = 40; controls.maxDistance = 7000;
+controls.minDistance = 12; controls.maxDistance = 7000;
+// Panning slides along the ground instead of the screen plane, so dragging never lifts the view into the air.
+controls.screenSpacePanning = false;
 // Not below the slab, where it is easy to get lost; the section and the side view show the ground.
 controls.maxPolarAngle = Math.PI * 0.56;
 controls.zoomToCursor = true; // the scroll wheel zooms towards the point under the mouse
@@ -435,6 +437,7 @@ function clampTarget() {
   if (cx !== t.x || cy !== t.y || cz !== t.z) { camera.position.x += cx - t.x; camera.position.y += cy - t.y; camera.position.z += cz - t.z; t.set(cx, cy, cz); }
 }
 function zoomBy(f: number) {
+  repivot();
   const off = camera.position.clone().sub(controls.target);
   const d = Math.max(controls.minDistance, Math.min(controls.maxDistance, off.length() * f));
   tween = { p: controls.target.clone().add(off.setLength(d)), t: controls.target.clone() };
@@ -807,9 +810,66 @@ canvas.addEventListener('dblclick', e => {
   ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, camera);
   const hit = ray.intersectObjects(ORDER.filter(k => mode(k) === 'on').map(k => G[k]), true).find(h => clipPlane.distanceToPoint(h.point) >= 0 && !(h.object as THREE.Line).isLine);
   if (!hit) return;
-  const off = camera.position.clone().sub(controls.target), d = Math.max(140, Math.min(off.length() * 0.55, 700));
+  const off = camera.position.clone().sub(controls.target), d = Math.max(30, Math.min(off.length() * 0.55, 700));
   tween = { p: hit.point.clone().add(off.setLength(d)), t: hit.point.clone() };
 });
+
+/* ---------- Camera pivot on the surface ---------- */
+// OrbitControls rotates, pans and zooms around controls.target. Left alone, that point drifts into the air
+// or under the ground, so close up rotation swings wildly, panning runs too fast and zoom stalls. Before
+// each gesture the point is moved onto the first surface along the line of sight, which leaves the view
+// unchanged. For the wheel it goes to the depth of whatever is under the cursor, so zoom slows down as it
+// approaches that.
+const PIVOT_GROUPS: LayerKey[] = ['hus', 'vagar', 'mark', 'jord', 'berg'];
+const pivotRay = new THREE.Raycaster();
+function surfaceDist(dir: THREE.Vector3): number | null {
+  pivotRay.set(camera.position, dir); pivotRay.far = 20000;
+  const hit = pivotRay.intersectObjects(PIVOT_GROUPS.filter(k => G[k].visible).map(k => G[k]), true).find(h => {
+    const o = h.object as THREE.Line & THREE.Points & THREE.Sprite;
+    return o.visible && !o.isLine && !o.isPoints && !o.isSprite && clipPlane.distanceToPoint(h.point) >= 0;
+  });
+  return hit ? hit.distance : null;
+}
+let wheelAt: [number, number] | null = null, lastPivot = 0;
+canvas.addEventListener('wheel', e => { wheelAt = [e.clientX, e.clientY]; }, { capture: true, passive: true });
+function repivot() {
+  const now = performance.now(), wheel = wheelAt; wheelAt = null;
+  if (wheel && now - lastPivot < 150) return; // a wheel burst: once per notch group is enough
+  lastPivot = now;
+  const fwd = controls.target.clone().sub(camera.position).normalize();
+  let d: number | null;
+  if (wheel) {
+    const r = canvas.getBoundingClientRect();
+    ndc.set(((wheel[0] - r.left) / r.width) * 2 - 1, -((wheel[1] - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, camera);
+    const dc = surfaceDist(ray.ray.direction.clone());
+    d = dc === null ? null : dc * Math.max(0.2, ray.ray.direction.dot(fwd)); // depth of the cursor point along the view
+  } else d = surfaceDist(fwd);
+  if (d === null && fwd.y < -0.05 && terrain) { // nothing hit, for example a gap in the tiles: use the ground level
+    const tl = G.mark.worldToLocal(controls.target.clone());
+    const gy = G.mark.localToWorld(new THREE.Vector3(tl.x, terrain.at(tl.x, tl.z), tl.z)).y;
+    d = (camera.position.y - gy) / -fwd.y;
+  }
+  if (d === null) return;
+  d = Math.max(controls.minDistance, Math.min(controls.maxDistance, d));
+  controls.target.copy(camera.position).addScaledVector(fwd, d);
+}
+controls.addEventListener('start', repivot);
+
+// Phones: twisting two fingers turns the map, as in map apps (OrbitControls only pans and zooms with two).
+const touches = new Map<number, [number, number]>(); let twist: number | null = null;
+canvas.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') { touches.set(e.pointerId, [e.clientX, e.clientY]); twist = null; } });
+canvas.addEventListener('pointermove', e => {
+  if (!touches.has(e.pointerId)) return;
+  touches.set(e.pointerId, [e.clientX, e.clientY]);
+  if (touches.size !== 2) { twist = null; return; }
+  const [a, b] = [...touches.values()], ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+  if (twist !== null) {
+    let da = ang - twist; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI;
+    if (Math.abs(da) < 0.3) { const off = camera.position.clone().sub(controls.target).applyAxisAngle(new THREE.Vector3(0, 1, 0), da); camera.position.copy(controls.target).add(off); }
+  }
+  twist = ang;
+});
+for (const ev of ['pointerup', 'pointercancel'] as const) canvas.addEventListener(ev, e => { touches.delete(e.pointerId); twist = null; });
 
 /* ---------- Kungsportsplatsen intersection ---------- */
 // Simulated visitors in Trädgårdsföreningen, from the model time and the real weather (SMHI).
@@ -1167,6 +1227,8 @@ function frame(now: number) {
     if (Math.abs(near - camera.near) / camera.near > 0.2) { camera.near = near; camera.updateProjectionMatrix(); }
     const fog = scene.fog as THREE.Fog; fog.near = Math.max(4200, d * 1.6); fog.far = Math.max(9000, d * 4);
   }
+  // Close up the pivot sits on the ground, so tilting below the horizon would put the camera underground.
+  controls.maxPolarAngle = Math.PI * (0.47 + 0.09 * Math.min(1, Math.max(0, (camera.position.distanceTo(controls.target) - 200) / 400)));
   controls.update();
   clampTarget();
   compassEl.style.transform = `rotate(${-controls.getAzimuthalAngle()}rad)`;
