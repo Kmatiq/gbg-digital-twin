@@ -69,16 +69,22 @@ export class StreetSigns {
     try {
       const [[w0, s0], [w1, s1]] = this.sd.wgs84;
       // Mapillary returns at most 2000 features per request, and street lights, manholes and shop signs fill
-      // that quota in the city centre. Ask in a 4 × 4 grid of tiles so no part of the area is cut off.
-      const N = 4, tiles: Promise<Record<string, any>[]>[] = [];
-      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-        const a = w0 + (w1 - w0) * i / N, b = s0 + (s1 - s0) * j / N, c = w0 + (w1 - w0) * (i + 1) / N, d = s0 + (s1 - s0) * (j + 1) / N;
-        const bb = [a, b, c, d].map(v => v.toFixed(6)).join(',');
-        tiles.push(fetch(`${PROXY}/mp/map_features?bbox=${bb}&fields=id,object_value,geometry,first_seen_at,last_seen_at,aligned_direction&limit=2000`)
-          .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(j => (j.data ?? []) as Record<string, any>[]));
-      }
-      const seen = new Set<string>(), rows: Record<string, any>[] = [];
-      for (const t of await Promise.all(tiles)) for (const r of t) if (!seen.has(r.id)) { seen.add(r.id); rows.push(r); }
+      // that quota in the city centre. Ask in tiles of about 375 m so no part of the area is cut off.
+      const N = Math.max(4, Math.ceil(this.sd.size / 375)), boxes: string[] = [];
+      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++)
+        boxes.push([w0 + (w1 - w0) * i / N, s0 + (s1 - s0) * j / N, w0 + (w1 - w0) * (i + 1) / N, s0 + (s1 - s0) * (j + 1) / N].map(v => v.toFixed(6)).join(','));
+      const seen = new Set<string>(), rows: Record<string, any>[] = []; let next = 0, failed = 0;
+      await Promise.all(Array.from({ length: 6 }, async () => { // a few requests at a time
+        while (next < boxes.length) {
+          const bb = boxes[next++];
+          try {
+            const r = await fetch(`${PROXY}/mp/map_features?bbox=${bb}&fields=id,object_value,geometry,first_seen_at,last_seen_at,aligned_direction&limit=2000`);
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            for (const f of ((await r.json()).data ?? []) as Record<string, any>[]) if (!seen.has(f.id)) { seen.add(f.id); rows.push(f); }
+          } catch { failed++; }
+        }
+      }));
+      if (failed === boxes.length) throw new Error('Mapillary svarade inte');
       const half = this.sd.size / 2, all: MSign[] = [];
       for (const r of rows) {
         if (!KINDS.test(r.object_value) || SKIP.test(r.object_value) || !source(r.object_value)) continue;

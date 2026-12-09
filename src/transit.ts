@@ -47,10 +47,16 @@ export class LiveTransit {
   async refresh() {
     try {
       const [[w0, s0], [w1, s1]] = this.sd.wgs84;
-      const r = await fetch(`${VT}/positions?lowerLeftLat=${s0}&lowerLeftLong=${w0}&upperRightLat=${s1}&upperRightLong=${w1}&limit=200`);
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      const rows = await r.json() as Record<string, any>[];
-      if (!Array.isArray(rows)) throw new Error('unexpected answer');
+      // At most 200 vehicles per request: ask in 2 × 2 quarters so rush hour in the 3 km area is not cut off.
+      const mw = (w0 + w1) / 2, ms = (s0 + s1) / 2;
+      const parts = await Promise.all([[w0, s0, mw, ms], [mw, s0, w1, ms], [w0, ms, mw, s1], [mw, ms, w1, s1]].map(async ([a, b, c, d]) => {
+        const r = await fetch(`${VT}/positions?lowerLeftLat=${b}&lowerLeftLong=${a}&upperRightLat=${d}&upperRightLong=${c}&limit=200`);
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const j = await r.json(); if (!Array.isArray(j)) throw new Error('unexpected answer');
+        return j as Record<string, any>[];
+      }));
+      const seen = new Set<string>(), rows: Record<string, any>[] = [];
+      for (const part of parts) for (const p of part) if (!seen.has(p.detailsReference)) { seen.add(p.detailsReference); rows.push(p); }
       const now = Date.now(), half = this.sd.size / 2;
       for (const p of rows) {
         const mode = p.line?.transportMode; if (!SHAPE[mode]) continue;

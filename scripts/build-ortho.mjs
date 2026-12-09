@@ -1,12 +1,12 @@
 // Aerial photo of the study area for the ground and roof textures.
 // Input: data-raw/orto/*.tif, Göteborgs Stad ortofoto 2021, 0.25 m, 1x1 km GeoTIFF tiles, EPSG:3007 (CC0).
-// Output: public/data/ortho.jpg, 2048 x 2048 pixels (about 0.73 m/pixel, box-filtered), north up.
+// Output: public/data/ortho.jpg, 4096 x 4096 pixels (about 0.73 m/pixel, box-filtered), north up.
 import fs from 'node:fs';
 import { fromFile } from 'geotiff';
 import jpeg from 'jpeg-js';
 import { BBOX, SIZE, RAW, OUT } from './lib/config.mjs';
 
-const SRC = 0.25, N = Math.round(SIZE / SRC), M = 2048; // power of two: mipmaps and filtering are cheapest
+const SRC = 0.25, N = Math.round(SIZE / SRC), M = 4096; // power of two: mipmaps and filtering are cheapest
 const acc = new Float32Array(M * M * 3), cnt = new Uint16Array(M * M);
 const dir = RAW + 'orto/';
 for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.tif'))) {

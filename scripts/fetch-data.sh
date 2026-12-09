@@ -10,17 +10,13 @@ mkdir -p data-raw/baskarta data-raw/dem data-raw/osm
 curl -fL -C - -o data-raw/baskarta/baskarta_shp_v2.zip https://opengeodata.goteborg.se/downloads/baskarta/baskarta_shp_v2.zip
 unzip -oq data-raw/baskarta/baskarta_shp_v2.zip -d data-raw/baskarta -x 'hojdkurvor.*' 'hojdtext.*' 'hojdpunkt.*'
 
-# Göteborgs Stad höjdmodell 2022, 0.5 m GeoTIFF, 10x10 km package 639_14, CC0 (~580 MB)
+# Göteborgs Stad höjdmodell 2022, 0.5 m GeoTIFF, 10x10 km packages 639_14 and 640_14, CC0 (~580 MB)
 curl -fL -C - -o data-raw/dem/dem.zip https://opengeodata.goteborg.se/downloads/hojdmodell/2022/hojdmodell_2022_639_14.zip
-unzip -oq data-raw/dem/dem.zip -d data-raw/dem '639_14/6398_14[78].*' '639_14/6399_14[78].*'
+unzip -oq data-raw/dem/dem.zip -d data-raw/dem '639_14/639[789]_14[6-9].*'
 
-# OpenStreetMap via the main API (/map, 8 tiles to stay under the node limit), ODbL
-i=0
-for lo in "11.9552 11.9625" "11.9625 11.9698" "11.9698 11.9771" "11.9771 11.9844"; do
-  for la in "57.7010 57.7088" "57.7088 57.7166"; do
-    set -- $lo $la; i=$((i+1))
-    curl -fsS -o "data-raw/osm/t$i.osm" "https://api.openstreetmap.org/api/0.6/map?bbox=$1,$3,$2,$4"
-    sleep 1
-  done
-done
+# Höjdmodell tiles north of 6400 km (Hisingen bank) come from package 640_14, read with range requests (~690 MB zip)
+python3 -I scripts/fetch-zip-range.py https://opengeodata.goteborg.se/downloads/hojdmodell/2022/hojdmodell_2022_640_14.zip '640_14/6400_14[6-9]\.(tif|tfw)$' data-raw/dem/640_14
+
+# OpenStreetMap via the main API (/map), tiled to stay under the node limit, ODbL
+NODE_USE_ENV_PROXY=1 node scripts/fetch-osm.mjs
 echo "Done. Next: npm run data:sgu && npm run data:build"

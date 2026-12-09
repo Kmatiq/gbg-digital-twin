@@ -33,12 +33,13 @@ const D0 = [BBOX[0] - DEM_MARGIN, BBOX[1] - DEM_MARGIN];
 const DW = Math.round((SIZE + 2 * DEM_MARGIN) / DEM_RES);
 const dem = new Float32Array(DW * DW).fill(NaN);
 {
-  const files = fs.readdirSync(RAW + 'dem/639_14').filter(f => f.endsWith('.tif'));
-  for (const f of files) {
+  const files = ['639_14', '640_14'].filter(d => fs.existsSync(RAW + 'dem/' + d)).flatMap(d => fs.readdirSync(RAW + 'dem/' + d).filter(f => f.endsWith('.tif')).map(f => d + '/' + f));
+  for (const path of files) {
+    const f = path.split('/')[1];
     const [nKm, eKm] = f.replace('.tif', '').split('_').map(Number);
     const e0 = eKm * 1000, n0 = nKm * 1000;
     if (e0 > D0[0] + DW * DEM_RES || e0 + 1000 < D0[0] || n0 > D0[1] + DW * DEM_RES || n0 + 1000 < D0[1]) continue;
-    const img = await (await fromFile(RAW + 'dem/639_14/' + f)).getImage();
+    const img = await (await fromFile(RAW + 'dem/' + path)).getImage();
     const ras = (await img.readRasters())[0];
     const [ox, oy] = img.getOrigin(); const w = img.getWidth(), h = img.getHeight();
     for (let r = 0; r < h; r++) {
@@ -116,7 +117,7 @@ function clipRing(ring) {
 }
 
 // ---------------------------------------------------------------- terrain grid (4 m)
-const TSTEP = 4, TN = SIZE / TSTEP + 1;
+const TSTEP = 6, TN = SIZE / TSTEP + 1; // 6 m keeps the 3 km terrain mesh light enough for phones
 const terrain = new Float32Array(TN * TN);
 for (let j = 0; j < TN; j++) for (let i = 0; i < TN; i++) {
   const e = BBOX[0] + i * TSTEP, n = BBOX[3] - j * TSTEP; // row 0 = north
@@ -559,7 +560,7 @@ const sgu = {};
     const gs = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
     for (const g of gs) polys.push({ c: classes.indexOf(name), outer: [g[0].map(([x, y]) => sweref3006To3007(x, y))], inner: g.slice(1).map(r => r.map(([x, y]) => sweref3006To3007(x, y))) });
   }
-  const SS = 10, SN = SIZE / SS + 1; const soil = new Array(SN * SN).fill(-1);
+  const SS = 15, SN = SIZE / SS + 1; const soil = new Array(SN * SN).fill(-1);
   for (const p of polys) {
     const b = bboxOf(p.outer);
     for (let j = 0; j < SN; j++) { const n = BBOX[3] - j * SS; if (n < b[1] || n > b[3]) continue;
@@ -599,7 +600,21 @@ const labels = [];
     ['Brunnsparken', e => e.tags.name === 'Brunnsparken' && e.tags.place === 'square', 'vagar'],
     ['Drottningtorget', e => e.id === '205747357', 'vagar'],
     ['Vallgraven', e => e.tags.name === 'Vallgraven' && e.tags.waterway === 'canal', 'mark', 'water'],
-    ['Göta älv', e => e.tags.name === 'Göta älv' && e.tags.waterway === 'river' && e.nodes, 'mark', 'water']
+    ['Göta älv', e => e.tags.name === 'Göta älv' && e.tags.waterway === 'river' && e.nodes, 'mark', 'water'],
+    // Landmarks in the wider 3 km area
+    ['Feskekôrka', e => e.tags.name === 'Feskekôrka' && !!e.tags.building, 'hus'],
+    ['Domkyrkan', e => /Gustavi domkyrka|Domkyrkan/.test(e.tags.name || '') && !!e.tags.building, 'hus'],
+    ['Hagakyrkan', e => e.tags.name === 'Hagakyrkan' && !!e.tags.building, 'hus'],
+    ['Vasakyrkan', e => e.tags.name === 'Vasakyrkan' && !!e.tags.building, 'hus'],
+    ['Ullevi', e => e.tags.name === 'Ullevi' && e.tags.leisure === 'stadium', 'hus'],
+    ['Scandinavium', e => e.tags.name === 'Scandinavium' && !!e.tags.building, 'hus'],
+    ['Heden', e => e.tags.name === 'Heden' && !!(e.tags.leisure || e.tags.landuse || e.tags.place), 'mark', 'park'],
+    ['Götaplatsen', e => e.tags.name === 'Götaplatsen' && e.tags.place === 'square', 'vagar'],
+    ['Järntorget', e => e.tags.name === 'Järntorget' && e.tags.place === 'square', 'vagar'],
+    ['Haga', e => e.tags.name === 'Haga' && (e.tags.place === 'neighbourhood' || e.tags.place === 'suburb' || e.tags.place === 'quarter'), 'vagar'],
+    ['Hisingsbron', e => e.tags.name === 'Hisingsbron' && e.tags.bridge === 'yes' && !!e.nodes, 'vagar'],
+    ['Frihamnen', e => e.tags.name === 'Frihamnen' && !!e.tags.place, 'vagar'],
+    ['Ringön', e => e.tags.name === 'Ringön' && !!e.tags.place, 'vagar']
   ];
   for (const [text, pred, layer, kind] of want) {
     const e = find(pred); if (!e) { log('label not found', text); continue; }

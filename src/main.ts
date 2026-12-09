@@ -59,7 +59,7 @@ const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(-1100, 1
 sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096);
 Object.assign(sun.shadow.camera, { left: -1100, right: 1100, top: 1100, bottom: -1100, near: 200, far: 5200 });
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
-const grid = new THREE.GridHelper(6000, 60, 0xc3d3df, 0xb3c6d4);
+const grid = new THREE.GridHelper(9000, 90, 0xc3d3df, 0xb3c6d4);
 (grid.material as THREE.Material).transparent = true; (grid.material as THREE.Material).opacity = 0.5; scene.add(grid);
 
 // All layers live in `world`, whose y-scale is the vertical exaggeration.
@@ -124,7 +124,7 @@ function setFocus(k: LayerKey) {
 }
 function sync() {
   weather?.setEmphasis(state.focus === 'vader');
-  controls.maxDistance = state.focus === 'vader' ? 45000 : 7000;
+  controls.maxDistance = state.focus === 'vader' ? 45000 : Math.max(7000, half * 7);
   renderer.shadowMap.needsUpdate = true;
   ORDER.forEach(k => {
     const m = mode(k);
@@ -882,6 +882,8 @@ async function load() {
   sd = scn;
   terrain = new Terrain(tbuf, sd.terrain.n, sd.terrain.step);
   half = terrain.half;
+  // The shadow map and zoom range follow the size of the area.
+  { const r = half + 350; Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r }); sun.shadow.camera.updateProjectionMatrix(); controls.maxDistance = Math.max(7000, half * 7); }
 
   bMesh = bglb.scene.getObjectByProperty('type', 'Mesh') as THREE.Mesh;
   bMesh.material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
