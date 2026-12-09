@@ -41,7 +41,10 @@ export const signName = (v: string) => NAME[v.replace(/--g\d+$/, '')] ?? CAT[v.s
 export interface MSign { id: string; v: string; x: number; y: number; z: number; dir: number | null; first: number; last: number; moved?: number }
 
 // Real-world sizes (metres). Signs grow up to SCALE_MAX when seen from far away so they stay readable.
-const PLATE = 0.9, BOTTOM = 2.2, GAP = 0.06, SCALE_MAX = 5;
+const PLATE = 0.9, BOTTOM = 2.2, GAP = 0.06, SCALE_MAX = 3;
+// Signs keep their real size up to this camera distance and only grow beyond it, so they stay legible from afar
+// without towering over trees and lamps when seen close up.
+const TRUE_SIZE_DIST = 150;
 // Detections last seen before this are likely outdated (early Mapillary imagery from 2014–2017).
 const MIN_SEEN = Date.parse('2018-01-01'), MIN_SEEN_TEMP = Date.parse('2025-06-01');
 // Direction signs carry place names that cannot be read from the detections, so they would show as blank arrows.
@@ -209,7 +212,7 @@ export class StreetSigns {
   // Called every frame with the camera distance to its target.
   update(dist: number) {
     if (!this.postMesh) return;
-    const f = Math.min(SCALE_MAX, Math.max(1, dist / 50));
+    const f = Math.min(SCALE_MAX, Math.max(1, dist / TRUE_SIZE_DIST));
     this.group.visible = dist < 800; // at overview distance the signs are only noise
     if (Math.abs(f - this.scale) / this.scale > 0.04) this.layout(f);
   }
