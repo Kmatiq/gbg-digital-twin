@@ -17,7 +17,7 @@ export interface TourStep {
 export const TOUR: TourStep[] = [
   {
     id: 'city', title: 'Centrala Göteborg på öppna data', cam: 'over', explode: 0, cut: 0, focus: null, openOnly: false,
-    text: 'Ett område på 1,5 × 1,5 kilometer runt Centralstationen, Nordstan och Trädgårdsföreningen. Husen, gatorna och marken kommer från stadens egna öppna data och OpenStreetMap.'
+    text: 'Ett område på 3 × 3 kilometer runt Nordstan och Kungsportsplatsen, från Haga och Vasastan till Ullevi och Hisingssidan. Husen, gatorna och marken kommer från stadens egna öppna data och OpenStreetMap.'
   },
   {
     id: 'layers', title: 'Varje lager är en egen datamängd', cam: 'low', explode: 1, cut: 0, focus: null, openOnly: false,

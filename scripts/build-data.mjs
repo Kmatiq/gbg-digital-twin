@@ -602,8 +602,8 @@ const labels = [];
     ['Vallgraven', e => e.tags.name === 'Vallgraven' && e.tags.waterway === 'canal', 'mark', 'water'],
     ['Göta älv', e => e.tags.name === 'Göta älv' && e.tags.waterway === 'river' && e.nodes, 'mark', 'water'],
     // Landmarks in the wider 3 km area
-    ['Feskekôrka', e => e.tags.name === 'Feskekôrka' && !!e.tags.building, 'hus'],
-    ['Domkyrkan', e => /Gustavi domkyrka|Domkyrkan/.test(e.tags.name || '') && !!e.tags.building, 'hus'],
+    ['Feskekôrka', e => /^Feskek[oôö]rka$/.test(e.tags.name || '') && !!(e.tags.building || e.tags.amenity), 'hus'],
+    ['Domkyrkan', e => /^(Gustavi Domkyrka|Göteborgs domkyrka)$/.test(e.tags.name || '') && !!(e.tags.building || e.tags.amenity), 'hus'],
     ['Hagakyrkan', e => e.tags.name === 'Hagakyrkan' && !!e.tags.building, 'hus'],
     ['Vasakyrkan', e => e.tags.name === 'Vasakyrkan' && !!e.tags.building, 'hus'],
     ['Ullevi', e => e.tags.name === 'Ullevi' && e.tags.leisure === 'stadium', 'hus'],
@@ -614,7 +614,7 @@ const labels = [];
     ['Haga', e => e.tags.name === 'Haga' && (e.tags.place === 'neighbourhood' || e.tags.place === 'suburb' || e.tags.place === 'quarter'), 'vagar'],
     ['Hisingsbron', e => e.tags.name === 'Hisingsbron' && e.tags.bridge === 'yes' && !!e.nodes, 'vagar'],
     ['Frihamnen', e => e.tags.name === 'Frihamnen' && !!e.tags.place, 'vagar'],
-    ['Ringön', e => e.tags.name === 'Ringön' && !!e.tags.place, 'vagar']
+    ['Ringön', e => (e.tags.name === 'Ringön' || e.tags.short_name === 'Ringön') && !!(e.tags.place || e.tags.landuse), 'vagar']
   ];
   for (const [text, pred, layer, kind] of want) {
     const e = find(pred); if (!e) { log('label not found', text); continue; }

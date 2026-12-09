@@ -386,7 +386,8 @@ function fitView(dir: number[], ex: number, zoom = 1, margin = 45) {
 }
 const camFor = (k: string, ex = state.explode) => {
   const c = CAMS[k]; if (k === 'kp' || k === 'tf') return { p: fit(c[0], c[1]), t: new THREE.Vector3(...c[1]) };
-  return fitView([c[0][0] - c[1][0], c[0][1] - c[1][1], c[0][2] - c[1][2]], ex);
+  // From the side a 3 km slab is a thin strip: zoom in on the middle so the soil and rock layers read.
+  return fitView([c[0][0] - c[1][0], c[0][1] - c[1][1], c[0][2] - c[1][2]], ex, k === 'side' ? Math.min(1, 1000 / half) : 1);
 };
 document.querySelectorAll<HTMLButtonElement>('[data-cam]').forEach(b => b.onclick = () => {
   const near = b.dataset.cam === 'kp' || b.dataset.cam === 'tf';
@@ -877,7 +878,8 @@ async function load() {
     gltf.loadAsync(DATA + 'roads.glb')
   ]);
   // The aerial photo is a progressive enhancement: the model works without it.
-  const orthoP = loadOrtho(DATA + 'ortho.jpg').catch(() => null);
+  // Phones get the half-size photo: a quarter of the download and of the GPU memory.
+  const orthoP = loadOrtho(DATA + (mq.matches || renderer.capabilities.maxTextureSize < 4096 ? 'ortho_2k.jpg' : 'ortho.jpg')).catch(() => null);
   park = await fetch(DATA + 'park.json').then(r => r.json()).catch(() => null);
   sd = scn;
   terrain = new Terrain(tbuf, sd.terrain.n, sd.terrain.step);
@@ -998,7 +1000,7 @@ async function load() {
   $('sC').textContent = String(traffic.active);
   $('sH').textContent = String(sd.stops.length);
   const h = sd.stats.heights;
-  $('foot').innerHTML = `<b>Om datan.</b> Området omfattar 1,5 × 1,5 kilometer i koordinatsystemet SWEREF 99 12 00. Av byggnaderna har ${h.baskarta} en höjd som är beräknad ur uppmätta tak, ${h.osmHeight ?? 0} har en höjd angiven i OpenStreetMap och ${h.osmLevels} har en höjd som är uppskattad ur antalet våningar. För ${h.fallback} byggnader saknas uppgift; de visas i grått. ` +
+  $('foot').innerHTML = `<b>Om datan.</b> Området omfattar 3 × 3 kilometer i koordinatsystemet SWEREF 99 12 00. Av byggnaderna har ${h.baskarta} en höjd som är beräknad ur uppmätta tak, ${h.osmHeight ?? 0} har en höjd angiven i OpenStreetMap och ${h.osmLevels} har en höjd som är uppskattad ur antalet våningar. För ${h.fallback} byggnader saknas uppgift; de visas i grått. ` +
     `Biltrafiken är simulerad och motsvarar <span id="footShare">${Math.round(profileNow() * 100)}</span> procent av trafiken under rusningstid vid modellens tid. ` +
     `Källor: Göteborgs Stads baskarta (${sd.sources.baskarta.date}) och höjdmodell 2022, CC0. Sveriges geologiska undersökning (SGU), CC0, hämtat ${sd.sources.sgu.date}. © OpenStreetMaps bidragsgivare, ODbL, hämtat ${sd.sources.osm.date}.`;
   markSimulated();

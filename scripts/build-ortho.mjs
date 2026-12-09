@@ -31,3 +31,14 @@ for (let i = 0; i < M * M; i++) { for (let c = 0; c < 3; c++) data[i * 4 + c] = 
 const out = jpeg.encode({ data, width: M, height: M }, 82);
 fs.writeFileSync(OUT + 'ortho.jpg', out.data);
 console.log('ortho.jpg', M, 'px', (SIZE / M).toFixed(2), 'm/px', (out.data.length / 1e6).toFixed(2), 'MB');
+// Half-size version for phones: a quarter of the download and GPU memory.
+{
+  const H = M / 2, d2 = Buffer.alloc(H * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < H; x++) for (let c = 0; c < 4; c++) {
+    const i = (2 * y * M + 2 * x) * 4 + c;
+    d2[(y * H + x) * 4 + c] = (data[i] + data[i + 4] + data[i + M * 4] + data[i + M * 4 + 4] + 2) >> 2;
+  }
+  const o2 = jpeg.encode({ data: d2, width: H, height: H }, 82);
+  fs.writeFileSync(OUT + 'ortho_2k.jpg', o2.data);
+  console.log('ortho_2k.jpg', H, 'px', (o2.data.length / 1e6).toFixed(2), 'MB');
+}

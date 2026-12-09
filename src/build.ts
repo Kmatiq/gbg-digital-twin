@@ -126,7 +126,7 @@ export function buildMark(t: Terrain): THREE.Group {
     pos.push(x0, y, z0, x0, y, z1, x1, y, z0, x1, y, z0, x0, y, z1, x1, y, z1);
   }
   const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); wg.computeVertexNormals();
-  const water = new THREE.Mesh(wg, new THREE.MeshPhongMaterial({ color: 0x3f7396, transparent: true, opacity: 0.3, shininess: 90, specular: 0xbfe4ff, depthWrite: false }));
+  const water = new THREE.Mesh(wg, new THREE.MeshPhongMaterial({ color: 0x3f7396, transparent: true, opacity: 0.45, shininess: 90, specular: 0xbfe4ff, depthWrite: false }));
   water.renderOrder = 2; water.userData.pick = 'water';
   grp.add(water);
   return grp;

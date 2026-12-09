@@ -23,7 +23,7 @@ const CCBY: [string, string] = ['CC BY 4.0, ange källan', 'https://creativecomm
 export const SOURCES: Source[] = [
   {
     name: 'Baskartan', owner: 'Göteborgs Stad, Stadsbyggnadsförvaltningen', prov: 'measured', live: false,
-    use: 'Uppmätta takhöjder, kantsten, spårvagnsspår, plattformar, 2 136 träd och belysningsstolpar.',
+    use: 'Uppmätta takhöjder, kantsten, spårvagnsspår, plattformar, 9 954 träd och belysningsstolpar.',
     layers: 'Byggnader, Gator, Mark och vatten', fetch: 'Nedladdad 25 november 2026 och förbearbetad till filer i appen. Baskartan uppdateras dagligen.',
     licence: CC0, url: 'https://opengeodata.goteborg.se/', more: ['Produktbeskrivning', 'https://opengeodata.goteborg.se/files/baskarta/baskarta_dwg_v2_sv.pdf']
   },

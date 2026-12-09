@@ -1,16 +1,16 @@
 # Göteborg Digital Tvilling
 
-En interaktiv 3D-modell av centrala Göteborg (1,5 × 1,5 km kring Centralstationen, Nordstan, Trädgårdsföreningen och Kungsportsplatsen) byggd på öppna data. Lagren går att dra isär, och man kan snitta genom staden ner till berget.
+En interaktiv 3D-modell av centrala Göteborg (3 × 3 km kring Nordstan och Kungsportsplatsen: Inom Vallgraven, Nordstaden, Haga, Vasastan, Heden, Gårda, Ullevi, Lilla Bommen och Hisingssidan med Frihamnen) byggd på öppna data. Lagren går att dra isär, och man kan snitta genom staden ner till berget.
 
 ![Överblick](docs/skarmbild-oversikt.png)
 ![Snitt genom staden med höjdöverdrift](docs/skarmbild-snitt.png)
 
 ## Status: etapp 1, riktig stad
 
-- 677 hus med riktiga fotavtryck. 457 har höjd beräknad ur baskartans uppmätta takkonturer minus höjdmodellen. Tryck på ett hus för att se dess siffror och källa.
+- 2 609 hus med riktiga fotavtryck. 2 055 har höjd beräknad ur baskartans uppmätta takkonturer minus höjdmodellen. Tryck på ett hus för att se dess siffror och källa.
 - **Takformer:** 31 hus med flera takhöjder (till exempel Nordstan och Centralhuset) delas upp efter baskartans uppmätta takkonturer. 33 hus med taktyp i OpenStreetMap får sadeltak, valmat tak, mansardtak eller pyramidtak, och takfärg där den finns. Övriga tak är platta, eftersom öppna data om takens lutning saknas. Lantmäteriets laserdata (CC BY 4.0) kräver inloggning och kan ge riktiga takformer om filerna laddas upp.
-- **Flygfoto** (Göteborgs Stads ortofoto 2021, CC0) på marken och på husens tak, så att gator, parker, vatten och takens färger är verkliga. 159 hus har fasadfärg eller fasadmaterial (till exempel tegel eller glas) från OpenStreetMap. Övriga hus har en ljus neutral färg, eftersom fasadfärger saknas i öppna data. Flygfotot visas med något förstärkta färger. `scripts/fetch-ortho.py` hämtar bara de fyra rutor som behövs ur det 3,9 GB stora paketet, och `scripts/build-ortho.mjs` skriver `public/data/ortho.jpg` (2048 × 2048 pixlar, cirka 0,7 m per pixel, 1,3 MB).
-- Markyta från laserskannad höjdmodell (4 m rutnät), vatten, parker, 2 136 uppmätta träd.
+- **Flygfoto** (Göteborgs Stads ortofoto 2021, CC0) på marken och på husens tak, så att gator, parker, vatten och takens färger är verkliga. 412 hus har fasadfärg eller fasadmaterial (till exempel tegel eller glas) från OpenStreetMap. Övriga hus har en ljus neutral färg, eftersom fasadfärger saknas i öppna data. Flygfotot visas med något förstärkta färger. `scripts/fetch-zip-range.py` hämtar bara de 16 rutor som behövs ur paketen på 3,9 och 4,3 GB, och `scripts/build-ortho.mjs` skriver `public/data/ortho.jpg` (4096 × 4096 pixlar, cirka 0,7 m per pixel, 5,2 MB) och en version på 2048 pixlar (1,5 MB) som telefoner laddar.
+- Markyta från laserskannad höjdmodell (6 m rutnät), vatten, parker, 9 954 uppmätta träd.
 - Gator, kantsten och spårvagnsspår i 3D, 1 845 belysningsstolpar, 300 trafiksignaler och skyltar.
 - Jordlager och berg från SGU: över 100 m lera vid Centralen och berg i dagen vid Kronhuset.
 - Tunnlar (Götatunneln, Västlänken) och ledningar visas men är **simulerade**, och märkta så.
@@ -96,7 +96,7 @@ Förprocessad data ligger i `public/data/`. Så här bygger du om den från käl
 ```bash
 npm run data:fetch   # baskarta (~700 MB), höjdmodell (~580 MB), OSM -> data-raw/
 npm run data:sgu     # SGU via WMS
-npm run data:ortho   # flygfoto: 4 rutor ur ortofoto 2021 -> public/data/ortho.jpg
+npm run data:ortho   # flygfoto: 16 rutor ur ortofoto 2021 -> public/data/ortho.jpg och ortho_2k.jpg
 npm run data:build   # -> public/data/ (buildings.glb, roads.glb, terrain.bin, scene.json)
 npm run data:accept  # acceptanskontroll
 ```
