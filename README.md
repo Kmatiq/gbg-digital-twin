@@ -1,6 +1,6 @@
 # Göteborg Digital Tvilling
 
-En interaktiv 3D-modell av centrala Göteborg (3 × 3 km kring Nordstan och Kungsportsplatsen: Inom Vallgraven, Nordstaden, Haga, Vasastan, Heden, Gårda, Ullevi, Lilla Bommen och Hisingssidan med Frihamnen) byggd på öppna data. Lagren går att dra isär, och man kan snitta genom staden ner till berget.
+En interaktiv 3D-modell av centrala Göteborg (5 × 5 km kring Nordstan och Kungsportsplatsen: från Majorna och Lindholmen i väster till Olskroken i öster, från Johanneberg och Liseberg i söder till Ringön och Backaplan på Hisingen) byggd på öppna data. Lagren går att dra isär, och man kan snitta genom staden ner till berget.
 
 ![Överblick](docs/skarmbild-oversikt.png)
 ![Snitt genom staden med höjdöverdrift](docs/skarmbild-snitt.png)
@@ -9,7 +9,7 @@ En interaktiv 3D-modell av centrala Göteborg (3 × 3 km kring Nordstan och Kung
 
 - 2 609 hus med riktiga fotavtryck. 2 055 har höjd beräknad ur baskartans uppmätta takkonturer minus höjdmodellen. Tryck på ett hus för att se dess siffror och källa.
 - **Takformer:** 31 hus med flera takhöjder (till exempel Nordstan och Centralhuset) delas upp efter baskartans uppmätta takkonturer. 33 hus med taktyp i OpenStreetMap får sadeltak, valmat tak, mansardtak eller pyramidtak, och takfärg där den finns. Övriga tak är platta, eftersom öppna data om takens lutning saknas. Lantmäteriets laserdata (CC BY 4.0) kräver inloggning och kan ge riktiga takformer om filerna laddas upp.
-- **Flygfoto** (Göteborgs Stads ortofoto 2021, CC0) på marken och på husens tak, så att gator, parker, vatten och takens färger är verkliga. 412 hus har fasadfärg eller fasadmaterial (till exempel tegel eller glas) från OpenStreetMap. Övriga hus har en ljus neutral färg, eftersom fasadfärger saknas i öppna data. Flygfotot visas med något förstärkta färger. `scripts/fetch-zip-range.py` hämtar bara de 16 rutor som behövs ur paketen på 3,9 och 4,3 GB, och `scripts/build-ortho.mjs` skriver `public/data/ortho.jpg` (4096 × 4096 pixlar, cirka 0,7 m per pixel, 5,2 MB) och en version på 2048 pixlar (1,5 MB) som telefoner laddar.
+- **Flygfoto** (Göteborgs Stads ortofoto 2021, CC0) på marken och på husens tak, så att gator, parker, vatten och takens färger är verkliga. 412 hus har fasadfärg eller fasadmaterial (till exempel tegel eller glas) från OpenStreetMap. Övriga hus har en ljus neutral färg, eftersom fasadfärger saknas i öppna data. Flygfotot visas med något förstärkta färger. `scripts/fetch-rasters.mjs` hämtar med `scripts/fetch-zip-range.py` bara de 36 kilometerrutor som behövs ur stadens paket på flera GB (höjdmodell och ortofoto), och `scripts/build-ortho.mjs` skriver ett översiktsfoto `public/data/ortho.jpg` (4096 × 4096 pixlar, cirka 1,2 m per pixel, 6,2 MB; 2048 pixlar och 1,7 MB för telefoner) och ett skarpt foto per ruta i `public/data/tiles/` (2048 pixlar per kilometer, 0,5 m per pixel, cirka 1,4 MB; 1024 pixlar för telefoner).
 - Markyta från laserskannad höjdmodell (6 m rutnät), vatten, parker, 9 954 uppmätta träd.
 - Gator, kantsten och spårvagnsspår i 3D, 1 845 belysningsstolpar, 300 trafiksignaler och skyltar.
 - Jordlager och berg från SGU: över 100 m lera vid Centralen och berg i dagen vid Kronhuset.
@@ -79,9 +79,16 @@ Knappen **Datakällor** (på telefon under **Visning**) visar alla öppna datak�
 Handoveren föreslog CesiumJS. Jag valde Three.js med ett lokalt metriskt koordinatsystem (SWEREF 99 12 00):
 - "Dra isär lager" och "Snitt" blir enkla: varje lager är en grupp som flyttas i höjdled, och snittet är ett klipp-plan. På en glob i Cesium skulle båda kräva omvägar.
 - Plattan med jord och berg är en egen blockmodell. Någon globterräng eller underjordsvy behövs inte.
-- Området är litet, så hela modellen ryms i cirka 5 MB förprocessade filer och går snabbt på telefon. Ingen Cesium ion-nyckel behövs.
+- Ingen Cesium ion-nyckel behövs.
 
-Om tvillingen senare ska täcka hela staden eller använda 3D Tiles är Cesium värt att pröva igen.
+### Rutor och detaljnivå
+
+Datan är delad i rutor om 1 × 1 km så att området kan växa till hela staden utan att telefonen måste ladda allt:
+- **Alltid laddat:** marken (10 m rutnät), ett översiktsfoto, gatunamn, hållplatser, jordlager och berg, och alla hus som enkla block med rätt fotavtryck och höjd (`buildings_lo.glb`, cirka 2 MB komprimerat).
+- **Nära kameran:** de närmaste rutorna (högst nio) laddas med full detalj: takformer, fasader, gator, kantsten, träd, belysning, skyltar, simulerade ledningar och skarpt flygfoto (`tiles/{k}.glb`, `tiles/{k}.json`, `tiles/{k}.jpg`). Rutor långt bort släpps igen.
+- Skuggorna följer kameran, så de är skarpa nära marken och täcker hela området utzoomat.
+
+Att lägga till fler rutor kräver bara att `BBOX` i `scripts/lib/config.mjs` görs större och att data hämtas och byggs om. Om modellen senare ska omfatta hela kommunen eller använda 3D Tiles är Cesium värt att pröva igen.
 
 ## Kom igång
 
@@ -94,10 +101,11 @@ npm run build        # statisk sajt i dist/
 Förprocessad data ligger i `public/data/`. Så här bygger du om den från källorna:
 
 ```bash
-npm run data:fetch   # baskarta (~700 MB), höjdmodell (~580 MB), OSM -> data-raw/
+npm run data:fetch   # baskarta (~700 MB), OSM i rutor -> data-raw/
+npm run data:rasters # höjdmodell och ortofoto: bara de km-rutor som behövs -> data-raw/
 npm run data:sgu     # SGU via WMS
-npm run data:ortho   # flygfoto: 16 rutor ur ortofoto 2021 -> public/data/ortho.jpg och ortho_2k.jpg
-npm run data:build   # -> public/data/ (buildings.glb, roads.glb, terrain.bin, scene.json)
+npm run data:build   # -> public/data/ (terrain.bin, scene.json, buildings_lo.glb, buildings.json, tiles/{k}.glb och .json)
+npm run data:ortho   # flygfoto -> public/data/ortho.jpg, ortho_2k.jpg och tiles/{k}.jpg
 npm run data:accept  # acceptanskontroll
 ```
 

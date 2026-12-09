@@ -8,6 +8,7 @@ export interface BInfo {
   id: string; name: string | null; height: number; ground: number; src: string; triStart: number; triCount: number;
   x: number; z: number; kind: string; area: number; addr: string | null; year: string | null; levels: number | null; top: number;
   parts: number | null; lowTop: number | null; roofShape: string | null; roofHeight: number | null; roofTagged: boolean | null; facade: boolean | null;
+  tile: number; loStart: number; loCount: number;
 }
 
 const nf = (v: number, d = 1) => v.toLocaleString('sv-SE', { maximumFractionDigits: d, minimumFractionDigits: d });

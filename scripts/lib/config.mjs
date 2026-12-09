@@ -6,10 +6,11 @@ proj4.defs('EPSG:3007', '+proj=tmerc +lat_0=0 +lon_0=12 +k=1 +x_0=150000 +y_0=0 
 // SWEREF 99 TM is used by SGU.
 proj4.defs('EPSG:3006', '+proj=utm +zone=33 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs');
 
-// Study area: 3 x 3 km in EPSG:3007 around the same centre as the first 1.5 km model (Nordstan,
-// Kungsportsplatsen, Trädgårdsföreningen): Haga, Vasastan, Heden, Gårda, Ullevi, Lilla Bommen and the
-// Hisingen bank with Frihamnen and Ringön.
-export const BBOX = [146700, 6397350, 149700, 6400350]; // minE, minN, maxE, maxN
+// Study area: 5 x 5 km in EPSG:3007 around the same centre as the first models (Nordstan, Kungsportsplatsen):
+// from Masthugget and Linné to Gamlestaden and Lunden, Liseberg and Johanneberg in the south, Lindholmen,
+// Backaplan and Kvillebäcken on Hisingen. Built as 1 km tiles (see TILE) so the app loads detail on demand.
+export const BBOX = [145700, 6396350, 150700, 6401350]; // minE, minN, maxE, maxN
+export const TILE = 1000; // detail tile size in metres
 export const ORIGIN = [(BBOX[0] + BBOX[2]) / 2, (BBOX[1] + BBOX[3]) / 2];
 export const SIZE = BBOX[2] - BBOX[0];
 

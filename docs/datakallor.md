@@ -1,6 +1,6 @@
 # Datakällor
 
-Verifierat 2026-11-25. Området utökat till 3 × 3 km (EPSG:3007 146700–149700 E, 6397350–6400350 N) 2026-12-09, med samma mittpunkt som tidigare. Alla källor laddas ner och förprocessas med skripten i `scripts/` till filer i `public/data/`. Webbläsaren gör inga anrop till källorna, så CORS spelar ingen roll i etapp 1.
+Verifierat 2026-11-25. Området utökat till 5 × 5 km (EPSG:3007 145700–150700 E, 6396350–6401350 N) 2026-12-09, med samma mittpunkt som tidigare. Data delas i rutor om 1 × 1 km (se nedan, "Rutor och detaljnivå"). Alla källor laddas ner och förprocessas med skripten i `scripts/` till filer i `public/data/`. Webbläsaren gör inga anrop till källorna, så CORS spelar ingen roll i etapp 1.
 
 | Källa | Används till | Format, CRS | Licens | Uppdatering | Åtkomst |
 |---|---|---|---|---|---|
@@ -70,3 +70,7 @@ API-nycklarna ligger som hemligheter i en Cloudflare Worker (`proxy/worker.js`).
 ## Kommande etapper (inte verifierat än)
 
 NVDB för trafikregler (hastighet, huvudled, gågator). Vägmärken kommer i dag från Mapillary och signaler från OpenStreetMap. Göteborgs Stads eget register över vägmärken är inte öppna data.
+
+## Rutor och detaljnivå
+
+För att modellen ska kunna växa till hela staden delas datan i rutor om 1 × 1 km (`public/data/tiles/`). Det som alltid laddas är marken (10 m rutnät), ett översiktsflygfoto (cirka 1,2 m per pixel), gatunamn, hållplatser, jordlager och en förenklad byggnad per hus: ett block med husets förenklade fotavtryck och höjd. När kameran kommer närmare än cirka 2 km laddas de närmaste rutorna (högst nio) med full detalj: takformer och fasader, gatuytor, kantsten, spår, träd, belysning, skyltar, simulerade ledningar och flygfoto med 0,5 m upplösning (1 m på telefon). Rutor långt från kameran släpps igen. Mapillary-skyltarna hämtas första gången kameran är nära nog för att visa dem.

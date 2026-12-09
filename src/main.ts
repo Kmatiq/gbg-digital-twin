@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { LAYERS, ORDER, PROV_LABEL, PROV_TEXT, icon, type LayerKey, type Provenance } from './layers';
-import { BASE, Terrain, buildGeology, buildMark, buildStreetFurniture, buildTrees, buildTunnels, buildUtilities, type SceneData } from './build';
+import { BASE, Terrain, buildGeology, buildMark, buildTunnels, type SceneData } from './build';
 import { Traffic, Pedestrians, buildStops, profileNow, SIGNAL_PLAN } from './transport';
 import { LiveFlow, JUNCTION, junctionInfo, pedsPerHour, barHeight } from './live';
 import { buildingMask, StreetSigns } from './signs';
@@ -12,6 +12,7 @@ import { LiveTransit, departureRows, POLL_S, clock, type Departure } from './tra
 import { TOUR, type TourCam } from './tour';
 import { clock as modelTime, sunPosition, hhmmOf } from './clock';
 import { loadOrtho, withOrtho } from './ortho';
+import { TileManager } from './tiles';
 import { WaterLevel, Flood } from './water';
 import { AirQuality } from './air';
 import { visitors, parkInfo, type ParkData } from './park';
@@ -57,7 +58,7 @@ const hemi = new THREE.HemisphereLight(0xdbeaf6, 0xb0b6b8, 1.6); scene.add(hemi)
 const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(-1100, 1250, 950); scene.add(sun);
 // Soft shadows from the buildings and trees give the city depth. One map covers the whole block.
 sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096);
-Object.assign(sun.shadow.camera, { left: -1100, right: 1100, top: 1100, bottom: -1100, near: 200, far: 5200 });
+Object.assign(sun.shadow.camera, { left: -1100, right: 1100, top: 1100, bottom: -1100, near: 100, far: 9000 }); scene.add(sun.target);
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
 const grid = new THREE.GridHelper(9000, 90, 0xc3d3df, 0xb3c6d4);
 (grid.material as THREE.Material).transparent = true; (grid.material as THREE.Material).opacity = 0.5; scene.add(grid);
@@ -465,8 +466,10 @@ const LV_DIST = [Infinity, 1300, 520]; // max camera distance (m) at which a lev
 const KIND_DIST: Record<string, number> = { street: 850, addr: 230 };
 
 /* ---------- Picking and info card ---------- */
-let bInfo: BInfo[] = []; let rInfo: [number, string | null, string, string | null, string | null, number, number | string][] = [];
-let bMesh: THREE.Mesh | null = null, rMesh: THREE.Mesh | null = null;
+// Buildings: one overview mesh per tile (always loaded) and detail meshes in the loaded tiles.
+// bTiles[k] lists the buildings of tile k in mesh order, for picking in either mesh.
+let bInfo: BInfo[] = []; let bTiles: number[][] = []; const loMeshes = new Map<number, THREE.Mesh>();
+let tiles: TileManager | null = null; let orthoTex: THREE.Texture | null = null;
 let weather: Weather | null = null;
 let air: AirQuality | null = null;
 let wl: WaterLevel | null = null, flood: Flood | null = null, riverMesh: THREE.Mesh | null = null;
@@ -523,16 +526,18 @@ function nearestStreetName(x: number, z: number): string {
 function infoFor(hit: THREE.Intersection, layer: LayerKey, peek = false): Info | null {
   const o = hit.object; const kind = o.userData.pick as string | undefined;
   const p = G[layer].worldToLocal(hit.point.clone()); const id = hit.instanceId ?? -1;
-  if (o === bMesh && hit.faceIndex != null) {
-    const b = bInfo[findIdx(bInfo, hit.faceIndex, x => x.triStart)];
-    if (!peek) highlight = highlightTris(bMesh!, b.triStart, b.triCount);
+  const lo = o.userData.lo as number | undefined, tile = tiles?.tileOf(o);
+  if ((lo !== undefined || tile?.bMesh === o) && hit.faceIndex != null) {
+    const list = bTiles[lo ?? tile!.k], f = hit.faceIndex;
+    const b = bInfo[list[findIdx(list, f, i => lo !== undefined ? bInfo[i].loStart : bInfo[i].triStart)]];
+    if (!peek) highlight = lo !== undefined ? highlightTris(o as THREE.Mesh, b.loStart, b.loCount) : highlightTris(o as THREE.Mesh, b.triStart, b.triCount);
     const bi = buildingInfo(b);
     // Unnamed buildings without an address: name them after the nearest street instead of just "Byggnad".
     if (!b.name && !b.addr) { const st = nearestStreetName(b.x, b.z); if (st) { bi.sub = bi.title; bi.title = `Byggnad vid ${st}`; } }
     return bi;
   }
-  if (o === rMesh && hit.faceIndex != null) {
-    const r = rInfo[findIdx(rInfo, hit.faceIndex, x => x[0])];
+  if (tile && tile.rMesh === o && hit.faceIndex != null) {
+    const r = tile.roads[findIdx(tile.roads, hit.faceIndex, x => x[0])];
     const drivable = !['pedestrian', 'footway', 'cycleway', 'path', 'steps', 'square'].includes(r[2]);
     const flow = traffic && mode('trafik') !== 'off' && drivable ? traffic.flowFor(['trunk', 'primary', 'secondary', 'tertiary'].some(h => r[2].startsWith(h)), !!r[5]) : null;
     return roadInfo(r, flow);
@@ -869,13 +874,11 @@ function checkJunction(dt: number) {
 /* ---------- Load data ---------- */
 async function load() {
   const gltf = new GLTFLoader();
-  const [scn, tbuf, bjson, rjson, bglb, rglb] = await Promise.all([
+  const [scn, tbuf, bjson, loglb] = await Promise.all([
     fetch(DATA + 'scene.json').then(r => r.json()) as Promise<SceneData>,
     fetch(DATA + 'terrain.bin').then(r => r.arrayBuffer()),
     fetch(DATA + 'buildings.json').then(r => r.json()),
-    fetch(DATA + 'roads.json').then(r => r.json()),
-    gltf.loadAsync(DATA + 'buildings.glb'),
-    gltf.loadAsync(DATA + 'roads.glb')
+    gltf.loadAsync(DATA + 'buildings_lo.glb')
   ]);
   // The aerial photo is a progressive enhancement: the model works without it.
   // Phones get the half-size photo: a quarter of the download and of the GPU memory.
@@ -885,20 +888,20 @@ async function load() {
   terrain = new Terrain(tbuf, sd.terrain.n, sd.terrain.step);
   half = terrain.half;
   // The shadow map and zoom range follow the size of the area.
-  { const r = half + 350; Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r }); sun.shadow.camera.updateProjectionMatrix(); controls.maxDistance = Math.max(7000, half * 7); }
+  controls.maxDistance = Math.max(7000, half * 7);
 
-  bMesh = bglb.scene.getObjectByProperty('type', 'Mesh') as THREE.Mesh;
-  bMesh.material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
-  G.hus.add(bglb.scene);
+  // Overview buildings: flat blocks with the right footprint and height, one mesh per tile.
+  const loMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+  const loEdge = new THREE.LineBasicMaterial({ color: 0x3e4e5a, transparent: true, opacity: 0.3 });
+  loglb.scene.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) loMeshes.set(Number(m.name.split('_')[1]), m); });
+  for (const [k, m] of loMeshes) {
+    m.removeFromParent(); m.material = loMat; m.userData = { lo: k }; m.castShadow = m.receiveShadow = true; G.hus.add(m);
+    const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 28), loEdge); m.add(e);
+  }
   bInfo = (bjson.rows as unknown[][]).map(r => Object.fromEntries((bjson.fields as string[]).map((f, i) => [f, r[i]])) as unknown as BInfo);
-  rInfo = rjson;
+  bTiles = Array.from({ length: sd.tiles.n ** 2 }, () => []); bInfo.forEach((b, i) => bTiles[b.tile].push(i));
 
-  rMesh = rglb.scene.getObjectByProperty('type', 'Mesh') as THREE.Mesh;
-  // Streets are a light glaze over the aerial photo, which shows the real paving and markings.
-  rMesh.material = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.3, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-  G.vagar.add(rglb.scene, buildStreetFurniture(sd));
-
-  G.mark.add(buildMark(terrain), buildTrees(sd));
+  G.mark.add(buildMark(terrain));
   // Göta älv at the measured water level (Hisingsbron), plus the high-water what-if plane.
   G.mark.traverse(o => { if ((o as THREE.Mesh).isMesh && o.userData.pick === 'water') riverMesh = o as THREE.Mesh; });
   flood = new Flood(half); G.mark.add(flood.mesh);
@@ -912,18 +915,21 @@ async function load() {
   wl.refresh(); setInterval(() => { if (!document.hidden) wl!.refresh(); }, 5 * 60 * 1000);
   orthoP.then(tex => {
     if (!tex) return;
-    withOrtho(bMesh!.material as THREE.MeshLambertMaterial, tex, half, 1.25);
+    orthoTex = tex;
+    withOrtho(loMat, tex, half, 1.25);
     G.mark.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && m.userData.pick === 'ground' && (m.material as THREE.Material).side === THREE.FrontSide) withOrtho(m.material as THREE.MeshLambertMaterial, tex, half, 1.25); });
     renderer.shadowMap.needsUpdate = true;
   });
   // Shadows: buildings and trees cast, the ground, streets and buildings receive.
-  bMesh.castShadow = bMesh.receiveShadow = true; rMesh.receiveShadow = true;
-  G.mark.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh) return; m.receiveShadow = true; if (m.userData.pick === 'tree') m.castShadow = true; });
-  // Thin dark edges make the building volumes read like an architectural model.
-  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(bMesh.geometry, 28), new THREE.LineBasicMaterial({ color: 0x3e4e5a, transparent: true, opacity: 0.35 }));
-  edges.position.copy(bMesh.position); edges.quaternion.copy(bMesh.quaternion); edges.scale.copy(bMesh.scale);
-  bMesh.parent!.add(edges);
-  G.ledn.add(buildUtilities(sd));
+  G.mark.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh) return; m.receiveShadow = true; });
+  // Detail tiles near the camera (see tiles.ts).
+  tiles = new TileManager({ url: DATA + 'tiles/', size: sd.tiles.size, n: sd.tiles.n, half, terrain, small: mq.matches || renderer.capabilities.maxTextureSize < 4096,
+    groups: { hus: G.hus, vagar: G.vagar, mark: G.mark, ledn: G.ledn }, lo: loMeshes, overview: () => orthoTex });
+  tiles.onChange = () => {
+    markSimulated(); clipToSlab();
+    for (const k of ['hus', 'vagar', 'mark', 'ledn'] as LayerKey[]) if (dimmed[k]) { dimmed[k] = false; applyDim(G[k], true); dimmed[k] = true; }
+    renderer.shadowMap.needsUpdate = true;
+  };
   G.tunnlar.add(buildTunnels(sd));
   geo = buildGeology(sd, terrain);
   G.jord.add(geo.jord); G.berg.add(geo.berg);
@@ -947,10 +953,9 @@ async function load() {
   live.refresh();
   setInterval(() => { if (!document.hidden) live!.refresh(); }, 2 * 60 * 1000);
   // Traffic signs recognised in street-level images (Mapillary).
-  bMesh!.updateWorldMatrix(true, false);
-  msigns = new StreetSigns(sd, terrain, buildingMask(bMesh!.geometry, new THREE.Matrix4().copy(bMesh!.matrixWorld).premultiply(G.hus.matrixWorld.clone().invert()), half));
+  // They load the first time the camera comes close enough to see them (see frame()).
+  msigns = new StreetSigns(sd, terrain, buildingMask([...loMeshes.values()].map(m => m.geometry), half));
   G.vagar.add(msigns.group);
-  msigns.load().then(() => { if (dimmed.vagar) { dimmed.vagar = false; applyDim(G.vagar, true); dimmed.vagar = true; } });
   // Västtrafik: vehicle positions (kollektiv layer) and departures at Kungsportsplatsen.
   transit = new LiveTransit(sd, terrain);
   G.kollektiv.add(transit.group);
@@ -967,8 +972,8 @@ async function load() {
     air = new AirQuality(sd.origin, (x, z) => terrain.at(x, z), 0);
     // Highest roof within 30 m: the station sits on the roof of Femmanhuset.
     { const rc = new THREE.Raycaster(new THREE.Vector3(air.x, 500, air.z), new THREE.Vector3(0, -1, 0));
-      bMesh!.updateWorldMatrix(true, false); const inv = G.hus.matrixWorld.clone().invert();
-      rc.ray.applyMatrix4(G.hus.matrixWorld); const h = rc.intersectObject(bMesh!)[0];
+      G.hus.updateWorldMatrix(true, true); const inv = G.hus.matrixWorld.clone().invert();
+      rc.ray.applyMatrix4(G.hus.matrixWorld); const h = rc.intersectObjects([...loMeshes.values()])[0];
       if (h) air.y = h.point.applyMatrix4(inv).y; }
     air.mesh.position.y = air.y + 3;
     G.hus.add(air.mesh);
@@ -1000,7 +1005,7 @@ async function load() {
   $('sC').textContent = String(traffic.active);
   $('sH').textContent = String(sd.stops.length);
   const h = sd.stats.heights;
-  $('foot').innerHTML = `<b>Om datan.</b> Området omfattar 3 × 3 kilometer i koordinatsystemet SWEREF 99 12 00. Av byggnaderna har ${h.baskarta} en höjd som är beräknad ur uppmätta tak, ${h.osmHeight ?? 0} har en höjd angiven i OpenStreetMap och ${h.osmLevels} har en höjd som är uppskattad ur antalet våningar. För ${h.fallback} byggnader saknas uppgift; de visas i grått. ` +
+  $('foot').innerHTML = `<b>Om datan.</b> Området omfattar 5 × 5 kilometer i koordinatsystemet SWEREF 99 12 00. Utzoomat visas husen som enkla block med rätt form och höjd; närmare laddas detaljerna (takformer, träd, gatumöbler, skarpt flygfoto) ruta för ruta. Av byggnaderna har ${h.baskarta} en höjd som är beräknad ur uppmätta tak, ${h.osmHeight ?? 0} har en höjd angiven i OpenStreetMap och ${h.osmLevels} har en höjd som är uppskattad ur antalet våningar. För ${h.fallback} byggnader saknas uppgift; de visas i grått. ` +
     `Biltrafiken är simulerad och motsvarar <span id="footShare">${Math.round(profileNow() * 100)}</span> procent av trafiken under rusningstid vid modellens tid. ` +
     `Källor: Göteborgs Stads baskarta (${sd.sources.baskarta.date}) och höjdmodell 2022, CC0. Sveriges geologiska undersökning (SGU), CC0, hämtat ${sd.sources.sgu.date}. © OpenStreetMaps bidragsgivare, ODbL, hämtat ${sd.sources.osm.date}.`;
   markSimulated();
@@ -1024,6 +1029,19 @@ const pedCount = () => Math.max(6, Math.min(180, Math.round(pedsPerHour() / 18))
 const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const SKY_DAY = new THREE.Color(0xdbeaf6), SKY_NIGHT = new THREE.Color(0xd4dceb), MOON = new THREE.Color(0xe2e8f4), SUN_WARM = new THREE.Color(0xffdcb4), WHITE = new THREE.Color(0xffffff);
 let sunNow = { alt: 30, az: 200 };
+// The shadow map covers the part of the city around the orbit target: the whole area from far away,
+// a few blocks when close, so shadows stay sharp at street level.
+const sunDir = new THREE.Vector3(-0.5, 0.57, 0.43).normalize(); const shadowC = new THREE.Vector3(); let shadowR = 1100;
+function placeSun() {
+  const D = 4500; sun.target.position.copy(shadowC); sun.position.copy(shadowC).addScaledVector(sunDir, D);
+  Object.assign(sun.shadow.camera, { left: -shadowR, right: shadowR, top: shadowR, bottom: -shadowR }); sun.shadow.camera.updateProjectionMatrix();
+  sun.target.updateMatrixWorld(); renderer.shadowMap.needsUpdate = true;
+}
+function followShadow(d: number) {
+  let r = Math.min(half + 350, Math.max(300, d * 0.9)); const c = new THREE.Vector3(controls.target.x, 0, controls.target.z);
+  if (r > half * 0.8) { r = half + 350; c.set(0, 0, 0); }
+  if (Math.abs(r - shadowR) > shadowR * 0.15 || c.distanceTo(shadowC) > r * 0.15) { shadowR = r; shadowC.copy(c); placeSun(); }
+}
 function applySun() {
   const sp = sunPosition(modelTime.ms);
   if (Math.abs(sp.alt - sunNow.alt) < 0.25 && Math.abs(sp.az - sunNow.az) < 0.5) return;
@@ -1031,8 +1049,8 @@ function applySun() {
   // Below about 6 degrees the shadows would cover the whole city; the light keeps the true direction.
   // At night the light comes from high in the south instead (a soft "moonlight"), so the model stays readable.
   const nightK = 1 - smooth(-6, 4, sp.alt);
-  const a = (Math.max(sp.alt, 6) * (1 - nightK) + 40 * nightK) * Math.PI / 180, z = (sp.az * (1 - nightK) + 170 * nightK) * Math.PI / 180, D = 2200;
-  sun.position.set(Math.cos(a) * Math.sin(z) * D, Math.sin(a) * D, -Math.cos(a) * Math.cos(z) * D);
+  const a = (Math.max(sp.alt, 6) * (1 - nightK) + 40 * nightK) * Math.PI / 180, z = (sp.az * (1 - nightK) + 170 * nightK) * Math.PI / 180;
+  sunDir.set(Math.cos(a) * Math.sin(z), Math.sin(a), -Math.cos(a) * Math.cos(z)); placeSun();
   // After sunset a faint cool light keeps the model readable (a demo must work at any time of day).
   const lit = smooth(-1, 9, sp.alt);
   sun.intensity = 1.2 + 1.1 * lit;
@@ -1135,7 +1153,14 @@ function frame(now: number) {
   if (transit && G.kollektiv.visible) transit.update(dt);
   timeTick(dt, now);
   { // keep depth precision good from street level to the regional view
-    const d = camera.position.distanceTo(controls.target); if (msigns && G.vagar.visible) msigns.update(d); const near = Math.min(60, Math.max(2, d * 0.002));
+    const d = camera.position.distanceTo(controls.target); if (msigns && G.vagar.visible) msigns.update(d);
+    if (msigns && !msigns.started && d < 1000 && G.vagar.visible) {
+      const tl = G.vagar.worldToLocal(controls.target.clone());
+      msigns.onBuilt = () => { if (dimmed.vagar) { dimmed.vagar = false; applyDim(G.vagar, true); dimmed.vagar = true; } };
+      msigns.load(tl.x, tl.z);
+    }
+    if (terrain) followShadow(d);
+    if (tiles) { const tl = G.hus.worldToLocal(controls.target.clone()); tiles.update(tl.x, tl.z, d); } const near = Math.min(60, Math.max(2, d * 0.002));
     if (Math.abs(near - camera.near) / camera.near > 0.2) { camera.near = near; camera.updateProjectionMatrix(); }
     const fog = scene.fog as THREE.Fog; fog.near = Math.max(4200, d * 1.6); fog.far = Math.max(9000, d * 4);
   }
@@ -1201,4 +1226,4 @@ function frame(now: number) {
 }
 requestAnimationFrame(frame);
 // Test hook: lets automated checks project scene positions to the screen.
-(window as unknown as { __twin: unknown }).__twin = { camera, controls, G, get sd() { return sd; }, get live() { return live; }, get transit() { return transit; }, get msigns() { return msigns; }, get traffic() { return traffic; }, modelTime };
+(window as unknown as { __twin: unknown }).__twin = { camera, controls, G, get sd() { return sd; }, get live() { return live; }, get transit() { return transit; }, get msigns() { return msigns; }, get tiles() { return tiles; }, get traffic() { return traffic; }, modelTime };

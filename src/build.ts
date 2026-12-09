@@ -21,6 +21,7 @@ export interface SceneData {
     soilStep: number; soilN: number; soil: number[]; soilClasses: string[]; rock: string[]; rockUnit: string; fetched: string;
   };
   labels: { t: string; x: number; y: number; z: number; g: string; k: string; lv: number }[];
+  tiles: { size: number; n: number }; // detail tiles (see tiles.ts); lines, trees, lamps, signs and utilities come per tile
 }
 
 export const BASE = -140; // bottom of the block model (m, RH 2000)

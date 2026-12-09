@@ -11,7 +11,8 @@
     "data:osm": "NODE_USE_ENV_PROXY=1 node scripts/fetch-osm.mjs",
     "data:sgu": "NODE_USE_ENV_PROXY=1 node scripts/fetch-sgu.mjs",
     "data:build": "node scripts/build-data.mjs",
-    "data:ortho": "python3 -I scripts/fetch-zip-range.py https://opengeodata.goteborg.se/downloads/ortofoto/2021/ortofoto_2021_639_14.zip '639_14/639[789]_14[6-9]_2021\\.' data-raw/orto && python3 -I scripts/fetch-zip-range.py https://opengeodata.goteborg.se/downloads/ortofoto/2021/ortofoto_2021_640_14.zip '640_14/6400_14[6-9]_2021\\.' data-raw/orto && node scripts/build-ortho.mjs",
+    "data:rasters": "node scripts/fetch-rasters.mjs",
+    "data:ortho": "node scripts/fetch-rasters.mjs orto && node scripts/build-ortho.mjs",
     "data:accept": "node scripts/acceptance.mjs"
   },
   "dependencies": {

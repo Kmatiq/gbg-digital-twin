@@ -62,63 +62,95 @@ export class StreetSigns {
   private scale = 0;
   private d = new THREE.Object3D();
 
-  moved = 0; dropped = 0;
+  moved = 0; dropped = 0; started = false;
+  onBuilt: (() => void) | null = null;
   constructor(private sd: SceneData, private terrain: Terrain, private blocked: ((x: number, z: number) => boolean) | null = null) {}
 
-  async load() {
+  // Fetches the signs around (cx, cz) first so the view fills quickly, then the rest of the area.
+  async load(cx = 0, cz = 0) {
+    this.started = true;
     try {
-      const [[w0, s0], [w1, s1]] = this.sd.wgs84;
+      const [[w0, s0], [w1, s1]] = this.sd.wgs84, size = this.sd.size, half = size / 2;
       // Mapillary returns at most 2000 features per request, and street lights, manholes and shop signs fill
       // that quota in the city centre. Ask in tiles of about 375 m so no part of the area is cut off.
-      const N = Math.max(4, Math.ceil(this.sd.size / 375)), boxes: string[] = [];
-      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++)
-        boxes.push([w0 + (w1 - w0) * i / N, s0 + (s1 - s0) * j / N, w0 + (w1 - w0) * (i + 1) / N, s0 + (s1 - s0) * (j + 1) / N].map(v => v.toFixed(6)).join(','));
-      const seen = new Set<string>(), rows: Record<string, any>[] = []; let next = 0, failed = 0;
-      await Promise.all(Array.from({ length: 6 }, async () => { // a few requests at a time
-        while (next < boxes.length) {
-          const bb = boxes[next++];
-          try {
-            const r = await fetch(`${PROXY}/mp/map_features?bbox=${bb}&fields=id,object_value,geometry,first_seen_at,last_seen_at,aligned_direction&limit=2000`);
-            if (!r.ok) throw new Error('HTTP ' + r.status);
-            for (const f of ((await r.json()).data ?? []) as Record<string, any>[]) if (!seen.has(f.id)) { seen.add(f.id); rows.push(f); }
-          } catch { failed++; }
-        }
-      }));
-      if (failed === boxes.length) throw new Error('Mapillary svarade inte');
-      const half = this.sd.size / 2, all: MSign[] = [];
-      for (const r of rows) {
-        if (!KINDS.test(r.object_value) || SKIP.test(r.object_value) || !source(r.object_value)) continue;
-        const last = Date.parse(r.last_seen_at);
-        if (last < MIN_SEEN || (TEMP.test(r.object_value) && last < MIN_SEEN_TEMP)) continue;
-        const [lon, lat] = r.geometry.coordinates;
-        const [e, n] = proj4('EPSG:4326', 'EPSG:3007', [lon, lat]);
-        const x = e - this.sd.origin[0], z = -(n - this.sd.origin[1]);
-        if (Math.abs(x) > half || Math.abs(z) > half) continue;
-        all.push({ id: r.id, v: r.object_value, x, z, y: this.terrain.at(x, z), dir: r.aligned_direction ?? null, first: Date.parse(r.first_seen_at), last: Date.parse(r.last_seen_at) });
+      const N = Math.max(4, Math.ceil(size / 375)), near: string[] = [], far: string[] = [];
+      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+        const bb = [w0 + (w1 - w0) * i / N, s0 + (s1 - s0) * j / N, w0 + (w1 - w0) * (i + 1) / N, s0 + (s1 - s0) * (j + 1) / N].map(v => v.toFixed(6)).join(',');
+        const x = -half + size * (i + 0.5) / N, z = half - size * (j + 0.5) / N; // j counts from the south
+        (Math.hypot(x - cx, z - cz) < 900 ? near : far).push(bb);
       }
-      // The same sign is often detected more than once: keep the most recently seen of each type within 5 m.
-      all.sort((a, b) => b.last - a.last);
-      for (const s of all) if (!this.signs.some(t => t.v === s.v && Math.hypot(t.x - s.x, t.z - s.z) < 8)) this.signs.push(s);
-      // Positions are triangulated from photos and can land inside a building: move those to the nearest free spot.
-      if (this.blocked) this.signs = this.signs.filter(s => {
-        if (!this.blocked!(s.x, s.z)) return true;
-        for (let r = 1; r <= 12; r++) for (let k = 0; k < 16; k++) {
-          const a = k * Math.PI / 8, x = s.x + r * Math.cos(a), z = s.z + r * Math.sin(a);
-          if (!this.blocked!(x, z)) { s.x = x + 0.6 * Math.cos(a); s.z = z + 0.6 * Math.sin(a); s.y = this.terrain.at(s.x, s.z); s.moved = Math.round(r + 0.6); this.moved++; return true; }
-        }
-        this.dropped++; return false;
-      });
-      this.makePosts();
-      await this.build();
+      const seen = new Set<string>(), rows: Record<string, any>[] = []; let failed = 0;
+      const fetchAll = async (boxes: string[]) => {
+        let next = 0;
+        await Promise.all(Array.from({ length: 6 }, async () => { // a few requests at a time
+          while (next < boxes.length) {
+            const bb = boxes[next++];
+            try {
+              const r = await fetch(`${PROXY}/mp/map_features?bbox=${bb}&fields=id,object_value,geometry,first_seen_at,last_seen_at,aligned_direction&limit=2000`);
+              if (!r.ok) throw new Error('HTTP ' + r.status);
+              for (const f of ((await r.json()).data ?? []) as Record<string, any>[]) if (!seen.has(f.id)) { seen.add(f.id); rows.push(f); }
+            } catch { failed++; }
+          }
+        }));
+      };
+      await fetchAll(near);
+      if (near.length && failed === near.length) throw new Error('Mapillary svarade inte');
+      await this.rebuild(rows);
+      await fetchAll(far);
+      await this.rebuild(rows);
     } catch (e) { this.error = (e as Error).message; }
+  }
+
+  private async rebuild(rows: Record<string, any>[]) {
+    for (const o of [...this.group.children]) { o.removeFromParent(); const m = o as THREE.InstancedMesh; m.geometry.dispose(); (m.material as THREE.Material).dispose(); }
+    this.slots.clear(); this.postMesh = null; this.signs = []; this.posts = []; this.moved = this.dropped = 0;
+    const half = this.sd.size / 2, all: MSign[] = [];
+    for (const r of rows) {
+      if (!KINDS.test(r.object_value) || SKIP.test(r.object_value) || !source(r.object_value)) continue;
+      const last = Date.parse(r.last_seen_at);
+      if (last < MIN_SEEN || (TEMP.test(r.object_value) && last < MIN_SEEN_TEMP)) continue;
+      const [lon, lat] = r.geometry.coordinates;
+      const [e, n] = proj4('EPSG:4326', 'EPSG:3007', [lon, lat]);
+      const x = e - this.sd.origin[0], z = -(n - this.sd.origin[1]);
+      if (Math.abs(x) > half || Math.abs(z) > half) continue;
+      all.push({ id: r.id, v: r.object_value, x, z, y: this.terrain.at(x, z), dir: r.aligned_direction ?? null, first: Date.parse(r.first_seen_at), last: Date.parse(r.last_seen_at) });
+    }
+    // The same sign is often detected more than once: keep the most recently seen of each type within 8 m.
+    all.sort((a, b) => b.last - a.last);
+    const grid = new Map<string, MSign[]>(), key = (x: number, z: number) => Math.floor(x / 8) + ',' + Math.floor(z / 8);
+    for (const s of all) {
+      const gx = Math.floor(s.x / 8), gz = Math.floor(s.z / 8); let dup = false;
+      for (let dx = -1; dx <= 1 && !dup; dx++) for (let dz = -1; dz <= 1 && !dup; dz++)
+        dup = (grid.get((gx + dx) + ',' + (gz + dz)) ?? []).some(t => t.v === s.v && Math.hypot(t.x - s.x, t.z - s.z) < 8);
+      if (dup) continue;
+      this.signs.push(s); const k = key(s.x, s.z); const l = grid.get(k) ?? []; l.push(s); grid.set(k, l);
+    }
+    // Positions are triangulated from photos and can land inside a building: move those to the nearest free spot.
+    if (this.blocked) this.signs = this.signs.filter(s => {
+      if (!this.blocked!(s.x, s.z)) return true;
+      for (let r = 1; r <= 12; r++) for (let k = 0; k < 16; k++) {
+        const a = k * Math.PI / 8, x = s.x + r * Math.cos(a), z = s.z + r * Math.sin(a);
+        if (!this.blocked!(x, z)) { s.x = x + 0.6 * Math.cos(a); s.z = z + 0.6 * Math.sin(a); s.y = this.terrain.at(s.x, s.z); s.moved = Math.round(r + 0.6); this.moved++; return true; }
+      }
+      this.dropped++; return false;
+    });
+    this.makePosts();
+    await this.build();
+    this.onBuilt?.();
   }
 
   // Signs within 1.5 m facing roughly the same way share a post, main signs above supplementary plates.
   private makePosts() {
     const angle = (a: number | null, b: number | null) => a == null || b == null ? 0 : Math.abs(((a - b + 540) % 360) - 180);
+    const grid = new Map<string, Post[]>();
     for (const s of this.signs) {
-      let p = this.posts.find(p => Math.hypot(p.x - s.x, p.z - s.z) < 1.5 && angle(p.signs[0].dir, s.dir) < 60);
-      if (!p) { p = { x: s.x, y: s.y, z: s.z, yaw: s.dir != null ? Math.PI - s.dir * Math.PI / 180 : 0, signs: [] }; this.posts.push(p); }
+      const gx = Math.floor(s.x / 2), gz = Math.floor(s.z / 2); let p: Post | undefined;
+      for (let dx = -1; dx <= 1 && !p; dx++) for (let dz = -1; dz <= 1 && !p; dz++)
+        p = grid.get((gx + dx) + ',' + (gz + dz))?.find(p => Math.hypot(p.x - s.x, p.z - s.z) < 1.5 && angle(p.signs[0].dir, s.dir) < 60);
+      if (!p) {
+        p = { x: s.x, y: s.y, z: s.z, yaw: s.dir != null ? Math.PI - s.dir * Math.PI / 180 : 0, signs: [] }; this.posts.push(p);
+        const k = gx + ',' + gz; const l = grid.get(k) ?? []; l.push(p); grid.set(k, l);
+      }
       p.signs.push(s);
     }
     const rank = (s: MSign) => s.v.startsWith('complementary') ? 1 : 0;
@@ -295,21 +327,25 @@ function round(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: 
 }
 
 // 1 m grid of where buildings stand, rasterised from the building mesh's roof and floor triangles.
-export function buildingMask(geo: THREE.BufferGeometry, m: THREE.Matrix4, half: number): (x: number, z: number) => boolean {
-  const N = Math.ceil(2 * half), grid = new Uint8Array(N * N), pos = geo.attributes.position, idx = geo.index;
+export function buildingMask(geos: THREE.BufferGeometry[], half: number): (x: number, z: number) => boolean {
+  // One bit per square metre over the area.
+  const N = Math.ceil(2 * half), grid = new Uint8Array(Math.ceil(N * N / 8));
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3(), e = new THREE.Vector3();
-  const count = idx ? idx.count : pos.count, at = (i: number) => idx ? idx.getX(i) : i;
-  for (let t = 0; t < count; t += 3) {
-    a.fromBufferAttribute(pos, at(t)).applyMatrix4(m); b.fromBufferAttribute(pos, at(t + 1)).applyMatrix4(m); c.fromBufferAttribute(pos, at(t + 2)).applyMatrix4(m);
-    n.subVectors(b, a).cross(e.subVectors(c, a)); if (Math.abs(n.y) < 0.2 * n.length()) continue; // walls
-    const x0 = Math.max(0, Math.floor(Math.min(a.x, b.x, c.x) + half)), x1 = Math.min(N - 1, Math.ceil(Math.max(a.x, b.x, c.x) + half));
-    const z0 = Math.max(0, Math.floor(Math.min(a.z, b.z, c.z) + half)), z1 = Math.min(N - 1, Math.ceil(Math.max(a.z, b.z, c.z) + half));
-    const d = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z); if (!d) continue;
-    for (let j = z0; j <= z1; j++) for (let i = x0; i <= x1; i++) {
-      const px = i - half + 0.5, pz = j - half + 0.5;
-      const l1 = ((b.z - c.z) * (px - c.x) + (c.x - b.x) * (pz - c.z)) / d, l2 = ((c.z - a.z) * (px - c.x) + (a.x - c.x) * (pz - c.z)) / d;
-      if (l1 >= -0.02 && l2 >= -0.02 && l1 + l2 <= 1.02) grid[j * N + i] = 1;
+  for (const geo of geos) {
+    const pos = geo.attributes.position, idx = geo.index;
+    const count = idx ? idx.count : pos.count, at = (i: number) => idx ? idx.getX(i) : i;
+    for (let t = 0; t < count; t += 3) {
+      a.fromBufferAttribute(pos, at(t)); b.fromBufferAttribute(pos, at(t + 1)); c.fromBufferAttribute(pos, at(t + 2));
+      n.subVectors(b, a).cross(e.subVectors(c, a)); if (Math.abs(n.y) < 0.2 * n.length()) continue; // walls
+      const x0 = Math.max(0, Math.floor(Math.min(a.x, b.x, c.x) + half)), x1 = Math.min(N - 1, Math.ceil(Math.max(a.x, b.x, c.x) + half));
+      const z0 = Math.max(0, Math.floor(Math.min(a.z, b.z, c.z) + half)), z1 = Math.min(N - 1, Math.ceil(Math.max(a.z, b.z, c.z) + half));
+      const d = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z); if (!d) continue;
+      for (let j = z0; j <= z1; j++) for (let i = x0; i <= x1; i++) {
+        const px = i - half + 0.5, pz = j - half + 0.5;
+        const l1 = ((b.z - c.z) * (px - c.x) + (c.x - b.x) * (pz - c.z)) / d, l2 = ((c.z - a.z) * (px - c.x) + (a.x - c.x) * (pz - c.z)) / d;
+        if (l1 >= -0.02 && l2 >= -0.02 && l1 + l2 <= 1.02) { const q = j * N + i; grid[q >> 3] |= 1 << (q & 7); }
+      }
     }
   }
-  return (x, z) => { const i = Math.floor(x + half), j = Math.floor(z + half); return i >= 0 && j >= 0 && i < N && j < N && grid[j * N + i] === 1; };
+  return (x, z) => { const i = Math.floor(x + half), j = Math.floor(z + half); if (i < 0 || j < 0 || i >= N || j >= N) return false; const q = j * N + i; return (grid[q >> 3] & (1 << (q & 7))) !== 0; };
 }

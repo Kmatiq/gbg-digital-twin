@@ -6,13 +6,13 @@
 //   data-raw/osm/t*.osm       OpenStreetMap extract (ODbL)
 //   data-raw/sgu/*.json       SGU jordarter 1:25 000, berggrund 1:50 000, jorddjupsmodell
 //
-// Outputs in public/data/: buildings.glb, roads.glb, terrain.bin, scene.json
+// Outputs in public/data/: terrain.bin, scene.json, buildings_lo.glb, buildings.json and per-tile tiles/{k}.glb + tiles/{k}.json
 //
 // Local scene frame: x = E - ORIGIN_E, y = height (m, RH 2000), z = -(N - ORIGIN_N).
 import fs from 'node:fs';
 import earcut from 'earcut';
 import { fromFile } from 'geotiff';
-import { BBOX, ORIGIN, SIZE, RAW, OUT, wgsTo3007, sweref3006To3007, s3007ToWgs } from './lib/config.mjs';
+import { BBOX, ORIGIN, SIZE, TILE, RAW, OUT, wgsTo3007, sweref3006To3007, s3007ToWgs } from './lib/config.mjs';
 import { readLayer, readShp } from './lib/shp.mjs';
 import { loadOsm, areas } from './lib/osm.mjs';
 import { writeGlb, MeshBuilder } from './lib/glb.mjs';
@@ -25,6 +25,13 @@ const r1 = v => Math.round(v * 10) / 10;
 const r2 = v => Math.round(v * 100) / 100;
 const lx = e => e - ORIGIN[0];
 const lz = n => -(n - ORIGIN[1]);
+// Detail tiles: TILE x TILE m squares, row j from north (z = -SIZE/2) to south, column i from west.
+const TNX = Math.round(SIZE / TILE), HALF = SIZE / 2;
+const tileOfLocal = (x, z) => Math.min(TNX - 1, Math.max(0, Math.floor((z + HALF) / TILE))) * TNX + Math.min(TNX - 1, Math.max(0, Math.floor((x + HALF) / TILE)));
+const tileOf = (e, n) => tileOfLocal(lx(e), lz(n));
+const perTile = make => Array.from({ length: TNX * TNX }, (_, k) => make(k));
+fs.mkdirSync(OUT + 'tiles', { recursive: true });
+for (const f of fs.readdirSync(OUT + 'tiles')) if (/\.(glb|json)$/.test(f)) fs.unlinkSync(OUT + 'tiles/' + f); // photos come from build-ortho
 
 // ---------------------------------------------------------------- DEM
 // Mosaic the 1x1 km 0.5 m tiles covering BBOX (plus a margin).
@@ -33,7 +40,7 @@ const D0 = [BBOX[0] - DEM_MARGIN, BBOX[1] - DEM_MARGIN];
 const DW = Math.round((SIZE + 2 * DEM_MARGIN) / DEM_RES);
 const dem = new Float32Array(DW * DW).fill(NaN);
 {
-  const files = ['639_14', '640_14'].filter(d => fs.existsSync(RAW + 'dem/' + d)).flatMap(d => fs.readdirSync(RAW + 'dem/' + d).filter(f => f.endsWith('.tif')).map(f => d + '/' + f));
+  const files = fs.readdirSync(RAW + 'dem').filter(d => /^\d{3}_\d{2}$/.test(d)).flatMap(d => fs.readdirSync(RAW + 'dem/' + d).filter(f => f.endsWith('.tif')).map(f => d + '/' + f));
   for (const path of files) {
     const f = path.split('/')[1];
     const [nKm, eKm] = f.replace('.tif', '').split('_').map(Number);
@@ -97,6 +104,25 @@ const intersectsBBox = b => !(b[2] < BBOX[0] || b[0] > BBOX[2] || b[3] < BBOX[1]
 const insideBBox = (x, y, m = 0) => x >= BBOX[0] + m && x <= BBOX[2] - m && y >= BBOX[1] + m && y <= BBOX[3] - m;
 const percentile = (arr, p) => { const s = arr.slice().sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.max(0, Math.round((s.length - 1) * p)))]; };
 
+// Scanline fill of a polygon (outer + inner rings, even-odd) on a north-up grid starting at the
+// north-west corner of BBOX: calls cb(i, j) for every grid point inside.
+function scanFill(rings, step, n, cb) {
+  const b = bboxOf(rings);
+  const j0 = Math.max(0, Math.ceil((BBOX[3] - b[3]) / step)), j1 = Math.min(n - 1, Math.floor((BBOX[3] - b[1]) / step));
+  for (let j = j0; j <= j1; j++) {
+    const y = BBOX[3] - j * step, xs = [];
+    for (const r of rings) for (let a = 0, c = r.length - 1; a < r.length; c = a++) {
+      const [xa, ya] = r[a], [xc, yc] = r[c];
+      if ((ya > y) !== (yc > y)) xs.push(xa + (y - ya) * (xc - xa) / (yc - ya));
+    }
+    xs.sort((p, q) => p - q);
+    for (let q = 0; q + 1 < xs.length; q += 2) {
+      const i0 = Math.max(0, Math.ceil((xs[q] - BBOX[0]) / step)), i1 = Math.min(n - 1, Math.floor((xs[q + 1] - BBOX[0]) / step));
+      for (let i = i0; i <= i1; i++) cb(i, j);
+    }
+  }
+}
+
 // Sutherland–Hodgman clip of a ring against BBOX.
 function clipRing(ring) {
   let pts = ring.slice(0, ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1] ? -1 : undefined);
@@ -117,8 +143,9 @@ function clipRing(ring) {
 }
 
 // ---------------------------------------------------------------- terrain grid (4 m)
-const TSTEP = 6, TN = SIZE / TSTEP + 1; // 6 m keeps the 3 km terrain mesh light enough for phones
+const TSTEP = 10, TN = SIZE / TSTEP + 1; // the coarse ground is always loaded; detail tiles drape the photo on it
 const terrain = new Float32Array(TN * TN);
+log('terrain grid start');
 for (let j = 0; j < TN; j++) for (let i = 0; i < TN; i++) {
   const e = BBOX[0] + i * TSTEP, n = BBOX[3] - j * TSTEP; // row 0 = north
   terrain[j * TN + i] = demMean(e, n, 1.5);
@@ -138,13 +165,11 @@ const sguWater = new Uint8Array(TN * TN);
     const gs = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
     for (const g of gs) {
       const outer = [g[0].map(([x, y]) => sweref3006To3007(x, y))], inner = g.slice(1).map(r => r.map(([x, y]) => sweref3006To3007(x, y)));
-      const b = bboxOf(outer);
-      for (let j = 0; j < TN; j++) { const n = BBOX[3] - j * TSTEP; if (n < b[1] || n > b[3]) continue;
-        for (let i = 0; i < TN; i++) { const e = BBOX[0] + i * TSTEP; if (e < b[0] || e > b[2] || raw[j * TN + i]) continue;
-          if (pointInPoly(e, n, outer, inner)) raw[j * TN + i] = 1; } }
+      scanFill([...outer, ...inner], TSTEP, TN, (i, j) => { raw[j * TN + i] = 1; });
     }
   }
-  const R = 3;
+  log('SGU water raster done');
+  const R = 2;
   for (let j = 0; j < TN; j++) for (let i = 0; i < TN; i++) {
     if (!raw[j * TN + i]) continue;
     for (let dj = -R; dj <= R; dj++) for (let di = -R; di <= R; di++) { const a = i + di, b = j + dj; if (a >= 0 && b >= 0 && a < TN && b < TN) sguWater[b * TN + a] = 1; }
@@ -164,7 +189,7 @@ const sguWater = new Uint8Array(TN * TN);
         const nk = nj * TN + ni; if (wet[nk] && seen[nk] < 0) { seen[nk] = k; stack.push(nk); }
       }
     }
-    if (comp.length < 60) continue; // < ~1000 m²
+    if (comp.length * TSTEP * TSTEP < 1000) continue; // < ~1000 m²
     // Cross-check against SGU's mapped water bodies: excavations (e.g. the Västlänken
     // construction pit at Centralen) are low in the 2022 DEM but are not water.
     const overlap = comp.filter(c => sguWater[c]).length / comp.length;
@@ -176,13 +201,7 @@ const sguWater = new Uint8Array(TN * TN);
 // Rasterise OSM landcover polygons onto the grid.
 function rasterise(polys, value, onlyIf = () => true) {
   for (const p of polys) {
-    const b = bboxOf(p.outer);
-    const i0 = Math.max(0, Math.floor((b[0] - BBOX[0]) / TSTEP)), i1 = Math.min(TN - 1, Math.ceil((b[2] - BBOX[0]) / TSTEP));
-    const j0 = Math.max(0, Math.floor((BBOX[3] - b[3]) / TSTEP)), j1 = Math.min(TN - 1, Math.ceil((BBOX[3] - b[1]) / TSTEP));
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      const k = j * TN + i; if (!onlyIf(landcover[k])) continue;
-      if (pointInPoly(BBOX[0] + i * TSTEP, BBOX[3] - j * TSTEP, p.outer, p.inner)) landcover[k] = value;
-    }
+    scanFill([...p.outer, ...p.inner], TSTEP, TN, (i, j) => { const k = j * TN + i; if (onlyIf(landcover[k])) landcover[k] = value; });
   }
 }
 const toXYPolys = list => list.map(a => ({ ...a, outer: a.outer.map(ringXY).filter(Boolean), inner: a.inner.map(ringXY).filter(Boolean) })).filter(a => a.outer.length && intersectsBBox(bboxOf(a.outer)));
@@ -338,11 +357,28 @@ function prism(mb, outer, inner, base, zTop, col, roofCol) {
   for (const o of outer) roof(mb, [o, ...inner.filter(h => pointInRing(h[0][0], h[0][1], o))], zTop, roofCol);
 }
 
+// Simplified ring for the overview mesh (Douglas–Peucker in metres, closed rings).
+function simplifyRing(r, tol) {
+  if (r.length < 5) return r;
+  const keep = new Uint8Array(r.length); keep[0] = keep[r.length - 1] = 1;
+  const st = [[0, r.length - 1]];
+  while (st.length) {
+    const [a, b] = st.pop(); let best = -1, bi = -1;
+    const [ax, ay] = r[a], [bx, by] = r[b], dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy);
+    for (let i = a + 1; i < b; i++) { const d = L ? Math.abs((r[i][0] - ax) * dy - (r[i][1] - ay) * dx) / L : Math.hypot(r[i][0] - ax, r[i][1] - ay); if (d > best) { best = d; bi = i; } }
+    if (best > tol) { keep[bi] = 1; st.push([a, bi], [bi, b]); }
+  }
+  const out = r.filter((_, i) => keep[i]); return out.length >= 4 ? out : r;
+}
+const bTile = [];
 {
-  const mb = new MeshBuilder('buildings');
+  // Detail meshes per tile (roof shapes, stepped parts, facades) and one overview mesh per tile (flat prisms).
+  const hi = perTile(k => new MeshBuilder('buildings_' + k)), lo = perTile(k => new MeshBuilder('lo_' + k));
   const info = [];
   for (const b of buildings) {
-    const triStart = mb.triangles;
+    const c = b.outer[0].reduce((s, p) => [s[0] + p[0], s[1] + p[1]], [0, 0]).map(v => v / b.outer[0].length);
+    const k = tileOf(c[0], c[1]), mb = hi[k], ml = lo[k];
+    const triStart = mb.triangles, loStart = ml.triangles;
     const col = b.facade || (b.landmark ? COL.landmark : b.src === 'fallback' ? COL.estimated : COL.building);
     if (b.facade) stats.facade = (stats.facade || 0) + 1;
     const base = b.ground - 2;
@@ -353,14 +389,18 @@ function prism(mb, outer, inner, base, zTop, col, roofCol) {
       walls(mb, b.outer, b.inner, base, zf, col, b.pitched.boundaries);
       for (const f of b.pitched.facets) for (const poly of f.mp) roof(mb, poly, zf, roofCol, true);
     } else prism(mb, b.outer, b.inner, base, () => b.top, col, roofCol);
-    const c = b.outer[0].reduce((s, p) => [s[0] + p[0], s[1] + p[1]], [0, 0]).map(v => v / b.outer[0].length);
+    const loTop = b.pitched ? b.eave + b.pitched.h * 0.5 : b.top;
+    prism(ml, b.outer.map(r => simplifyRing(r, 1)), b.inner.filter(r => Math.abs(ringArea(r)) > 40).map(r => simplifyRing(r, 1)), base, () => loTop, col, roofCol);
+    bTile.push(k);
     info.push([b.id, b.name, r1(b.top - b.ground), r1(b.ground), b.src, triStart, mb.triangles - triStart, r1(lx(c[0])), r1(lz(c[1])), b.kind, Math.round(b.area), b.addr, b.year, b.levels, r1(b.top),
-      b.parts ? b.parts.length : null, b.parts ? r1(Math.min(...b.parts.map(p => p.z))) : null, b.roofShape, b.pitched ? r1(b.pitched.h) : null, b.pitched ? b.pitched.tagged : null, !!b.facade]);
+      b.parts ? b.parts.length : null, b.parts ? r1(Math.min(...b.parts.map(p => p.z))) : null, b.roofShape, b.pitched ? r1(b.pitched.h) : null, b.pitched ? b.pitched.tagged : null, !!b.facade,
+      k, loStart, ml.triangles - loStart]);
   }
-  const size = writeGlb(OUT + 'buildings.glb', [mb.build()]);
-  fs.writeFileSync(OUT + 'buildings.json', JSON.stringify({ fields: ['id', 'name', 'height', 'ground', 'src', 'triStart', 'triCount', 'x', 'z', 'kind', 'area', 'addr', 'year', 'levels', 'top', 'parts', 'lowTop', 'roofShape', 'roofHeight', 'roofTagged', 'facade'], rows: info }));
+  const loSize = writeGlb(OUT + 'buildings_lo.glb', lo.filter(m => m.triangles).map(m => m.build()));
+  fs.writeFileSync(OUT + 'buildings.json', JSON.stringify({ fields: ['id', 'name', 'height', 'ground', 'src', 'triStart', 'triCount', 'x', 'z', 'kind', 'area', 'addr', 'year', 'levels', 'top', 'parts', 'lowTop', 'roofShape', 'roofHeight', 'roofTagged', 'facade', 'tile', 'loStart', 'loCount'], rows: info }));
+  globalThis.hiBuildings = hi;
   log('facades from OSM', stats.facade || 0);
-  log('buildings.glb', (size / 1e6).toFixed(2), 'MB', mb.triangles, 'triangles');
+  log('buildings_lo.glb', (loSize / 1e6).toFixed(2), 'MB', lo.reduce((a, m) => a + m.triangles, 0), 'triangles; detail', hi.reduce((a, m) => a + m.triangles, 0), 'triangles');
 }
 
 // ---------------------------------------------------------------- roads (OSM centrelines -> ribbons)
@@ -369,10 +409,10 @@ const ROAD_COL = { major: [112, 118, 125], minor: [130, 136, 142], ped: [196, 19
 const roadClass = h => ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'motorway_link', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link'].includes(h) ? 'major' : ['pedestrian', 'footway', 'cycleway', 'path', 'steps'].includes(h) ? 'ped' : 'minor';
 const roadWays = [...osm.ways.values()].filter(w => ROAD_W[w.tags.highway] && w.tags.area !== 'yes');
 const tunnelWays = []; const roadLines = []; // roadLines used for simulated utilities
-const roadInfo = []; // [triStart, name, highway, maxspeed, lanes, oneway, bridge]
+const roadInfo = perTile(() => []); // per tile: [triStart, name, highway, maxspeed, lanes, oneway, bridge]
 const streets = []; // drivable centrelines for the simulated car traffic
 {
-  const mb = new MeshBuilder('roads');
+  const rmb = perTile(k => new MeshBuilder('roads_' + k)); let mb = rmb[0];
   const lift = { major: 0.35, minor: 0.28, ped: 0.22 };
   for (const w of roadWays) {
     const isTunnel = w.tags.tunnel === 'yes' || w.tags.tunnel === 'building_passage' && false || (w.tags.layer && +w.tags.layer < 0 && w.tags.tunnel);
@@ -395,7 +435,8 @@ const streets = []; // drivable centrelines for the simulated car traffic
     const H = d.map(([x, y], i) => isBridge ? Math.max(hA + (hB - hA) * cum[i] / (cum[cum.length - 1] || 1), groundAt(x, y)) : groundAt(x, y));
     const hw = (parseFloat(w.tags.width) || ROAD_W[w.tags.highway]) / 2;
     const col = ROAD_COL[cls]; const up = lift[cls] + (isBridge ? 0.6 : 0);
-    roadInfo.push([mb.triangles, w.tags.name || null, w.tags.highway, w.tags.maxspeed || null, w.tags.lanes || null, w.tags.oneway === 'yes' || w.tags.junction === 'roundabout' ? 1 : 0, isBridge ? (w.tags['bridge:name'] || 1) : 0]);
+    const rk = tileOf(...d[Math.floor(d.length / 2)]); mb = rmb[rk];
+    roadInfo[rk].push([mb.triangles, w.tags.name || null, w.tags.highway, w.tags.maxspeed || null, w.tags.lanes || null, w.tags.oneway === 'yes' || w.tags.junction === 'roundabout' ? 1 : 0, isBridge ? (w.tags['bridge:name'] || 1) : 0]);
     let prevL = null, prevR = null;
     for (let i = 0; i < d.length; i++) {
       const p = d[i], a = d[Math.max(0, i - 1)], b = d[Math.min(d.length - 1, i + 1)];
@@ -415,18 +456,18 @@ const streets = []; // drivable centrelines for the simulated car traffic
   }
   // Pedestrian squares as flat paving polygons
   for (const s of squares) {
-    roadInfo.push([mb.triangles, s.tags.name || null, 'square', null, null, 0, 0]);
     for (const o of s.outer) {
       const ring = clipRing(o); if (!ring) continue;
+      const sc = ring.reduce((a, p) => [a[0] + p[0] / ring.length, a[1] + p[1] / ring.length], [0, 0]); const sk = tileOf(sc[0], sc[1]); mb = rmb[sk];
+      roadInfo[sk].push([mb.triangles, s.tags.name || null, 'square', null, null, 0, 0]);
       const flat = []; for (let i = 0; i < ring.length - 1; i++) flat.push(ring[i][0], ring[i][1]);
       const tris = earcut(flat);
       const ids = []; for (let i = 0; i < flat.length / 2; i++) ids.push(mb.vertex(lx(flat[i * 2]), groundAt(flat[i * 2], flat[i * 2 + 1]) + 0.2, lz(flat[i * 2 + 1]), 0, 1, 0, [96, 104, 112]));
       for (let i = 0; i < tris.length; i += 3) mb.triUp(ids[tris[i]], ids[tris[i + 1]], ids[tris[i + 2]]);
     }
   }
-  const size = writeGlb(OUT + 'roads.glb', [mb.build()]);
-  fs.writeFileSync(OUT + 'roads.json', JSON.stringify(roadInfo));
-  log('roads.glb', (size / 1e6).toFixed(2), 'MB', mb.triangles, 'triangles');
+  globalThis.roadMeshes = rmb;
+  log('roads', rmb.reduce((a, m) => a + m.triangles, 0), 'triangles');
 }
 
 // Railway tunnels (Västlänken) from OSM
@@ -560,12 +601,9 @@ const sgu = {};
     const gs = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
     for (const g of gs) polys.push({ c: classes.indexOf(name), outer: [g[0].map(([x, y]) => sweref3006To3007(x, y))], inner: g.slice(1).map(r => r.map(([x, y]) => sweref3006To3007(x, y))) });
   }
-  const SS = 15, SN = SIZE / SS + 1; const soil = new Array(SN * SN).fill(-1);
+  const SS = 20, SN = SIZE / SS + 1; const soil = new Array(SN * SN).fill(-1);
   for (const p of polys) {
-    const b = bboxOf(p.outer);
-    for (let j = 0; j < SN; j++) { const n = BBOX[3] - j * SS; if (n < b[1] || n > b[3]) continue;
-      for (let i = 0; i < SN; i++) { const e = BBOX[0] + i * SS; if (e < b[0] || e > b[2]) continue;
-        if (pointInPoly(e, n, p.outer, p.inner)) soil[j * SN + i] = p.c; } }
+    scanFill([...p.outer, ...p.inner], SS, SN, (i, j) => { soil[j * SN + i] = p.c; });
   }
   const bg = JSON.parse(fs.readFileSync(RAW + 'sgu/berggrund.json', 'utf8'));
   const rock = [...new Set(bg.features.map(f => f.properties.bergart_tx))];
@@ -600,7 +638,7 @@ const labels = [];
     ['Brunnsparken', e => e.tags.name === 'Brunnsparken' && e.tags.place === 'square', 'vagar'],
     ['Drottningtorget', e => e.id === '205747357', 'vagar'],
     ['Vallgraven', e => e.tags.name === 'Vallgraven' && e.tags.waterway === 'canal', 'mark', 'water'],
-    ['Göta älv', e => e.tags.name === 'Göta älv' && e.tags.waterway === 'river' && e.nodes, 'mark', 'water'],
+    ['Göta älv', e => e.tags.name === 'Göta älv' && e.tags.waterway === 'river' && e.nodes && e.nodes.some(id => { const p = xy(id); return p && insideBBox(p[0], p[1], 120); }), 'mark', 'water'],
     // Landmarks in the wider 3 km area
     ['Feskekôrka', e => /^Feskek[oôö]rka$/.test(e.tags.name || '') && !!(e.tags.building || e.tags.amenity), 'hus'],
     ['Domkyrkan', e => /^(Gustavi Domkyrka|Göteborgs domkyrka)$/.test(e.tags.name || '') && !!(e.tags.building || e.tags.amenity), 'hus'],
@@ -620,7 +658,7 @@ const labels = [];
     const e = find(pred); if (!e) { log('label not found', text); continue; }
     let p = posOf(e); if (!p) continue;
     if (e.nodes && e.tags.waterway) { // pick the vertex of the waterway closest to the bbox centre
-      const r = ringXY(e.nodes).filter(([x, y]) => insideBBox(x, y, 120));
+      const r = e.nodes.map(xy).filter(p => p && insideBBox(p[0], p[1], 120)); // the way may run past the downloaded area
       if (!r.length) { log('label outside', text); continue; }
       p = r[Math.floor(r.length / 2)];
     }
@@ -733,7 +771,25 @@ const scene = {
     baskarta: { date: bkDate }, dem: { date: '2022-05' }, osm: { date: osmDate }, sgu: { date: sgu.fetched }
   },
   stats: { buildings: buildings.length, heights: stats, trees: trees.length, lamps: lamps.length, signs: signs.length, curbs: lines.curb.length, tracks: lines.track.length },
-  lines, trees, lamps, signs, tunnels, utilities, sgu, labels, streets, stops, waters
+  tiles: { size: TILE, n: TNX },
+  tunnels, sgu, labels, streets, stops, waters
 };
 fs.writeFileSync(OUT + 'scene.json', JSON.stringify(scene));
+// Detail tiles: one glb (buildings + roads) and one json (small objects and pick info) per tile.
+{
+  const T = perTile(() => ({ lines: { curb: [], track: [], platform: [] }, trees: [], lamps: [], signs: [], utilities: [] }));
+  for (const [key, list] of Object.entries(lines)) for (const l of list) T[tileOfLocal(l[0], l[2])].lines[key].push(l);
+  for (const t of trees) T[tileOfLocal(t[0], t[2])].trees.push(t);
+  for (const t of lamps) T[tileOfLocal(t[0], t[2])].lamps.push(t);
+  for (const t of signs) T[tileOfLocal(t[0], t[2])].signs.push(t);
+  for (const u of utilities) T[tileOfLocal(u.pts[0][0], u.pts[0][2])].utilities.push(u);
+  let bytes = 0;
+  for (let k = 0; k < T.length; k++) {
+    const meshes = [globalThis.hiBuildings[k], globalThis.roadMeshes[k]].filter(m => m.triangles).map(m => m.build());
+    if (meshes.length) bytes += writeGlb(`${OUT}tiles/${k}.glb`, meshes);
+    const js = JSON.stringify({ ...T[k], roads: roadInfo[k] }); bytes += js.length;
+    fs.writeFileSync(`${OUT}tiles/${k}.json`, js);
+  }
+  log('tiles', T.length, (bytes / 1e6).toFixed(1), 'MB');
+}
 log('scene.json', (fs.statSync(OUT + 'scene.json').size / 1e6).toFixed(2), 'MB');

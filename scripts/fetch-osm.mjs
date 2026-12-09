@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import { BBOX, RAW, s3007ToWgs } from './lib/config.mjs';
 const [w, s] = s3007ToWgs(BBOX[0] - 30, BBOX[1] - 30), [e, n] = s3007ToWgs(BBOX[2] + 30, BBOX[3] + 30);
-const NX = 6, NY = 6, dir = RAW + 'osm/';
+const NX = Math.ceil((BBOX[2] - BBOX[0]) / 500), NY = Math.ceil((BBOX[3] - BBOX[1]) / 500), dir = RAW + 'osm/';
 fs.mkdirSync(dir, { recursive: true });
 for (const f of fs.readdirSync(dir)) if (f.endsWith('.osm')) fs.unlinkSync(dir + f);
 let k = 0;
