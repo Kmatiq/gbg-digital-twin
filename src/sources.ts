@@ -110,7 +110,7 @@ export const SOURCES: Source[] = [
   },
   {
     name: 'Vägmärken i gatubilder', owner: 'Mapillary', prov: 'derived', live: true, status: 'signs',
-    use: 'Cirka 380 vägmärken med läge, typ och riktning. De har känts igen automatiskt i gatubilder som tagits av privatpersoner och företag, de flesta 2019.',
+    use: 'Drygt 2 000 vägmärken med läge, typ och riktning. De har känts igen automatiskt i gatubilder som tagits av privatpersoner och företag, de flesta 2019.',
     layers: 'Gator', fetch: 'Hämtas när sidan öppnas, via mellanservern. Svaret sparas i sex timmar.',
     licence: ['CC BY-SA 4.0, ange källan', 'https://creativecommons.org/licenses/by-sa/4.0/deed.sv'], url: 'https://www.mapillary.com/',
     note: 'Märks Beräknad, eftersom läge och typ kommer från bildigenkänning. Göteborgs Stad har ett eget register över alla vägmärken, men det är inte öppna data.'
