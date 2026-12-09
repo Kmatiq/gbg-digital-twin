@@ -321,6 +321,7 @@ body.touring .demo-btn span::after{content:'Avsluta demo';font-size:12px}
 @media (max-height:700px){ #hint{display:none} }
 #hint{transition:opacity .6s}
 body.moved #hint,body.touring #hint{opacity:0}
+.lbl.boat{color:#1d5f8c;border-color:rgba(29,95,140,.45);font-size:10.5px}
 .lbl.flow{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent);font-size:10.5px}
 
 /* Time of day */
@@ -355,3 +356,4 @@ body.moved #hint,body.touring #hint{opacity:0}
   #timebar .tslide{width:110px}
   body.sheet #timebar{display:none}
 }
+.lbl.water{color:#1d5f8c;border-color:rgba(29,95,140,.45);font-size:10.5px}

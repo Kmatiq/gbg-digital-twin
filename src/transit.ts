@@ -12,7 +12,7 @@ export const POLL_S = 10;
 const MODE: Record<string, string> = { tram: 'Spårvagn', bus: 'Buss', train: 'Tåg', ferry: 'Båt' };
 // Length, width, height in metres and colour per mode.
 const SHAPE: Record<string, [number, number, number, number]> = {
-  tram: [30, 2.65, 3.6, 0x6ec0ff], bus: [12, 2.55, 3.2, 0x3ddc97], train: [75, 3.1, 4.2, 0xc9b8ff], ferry: [20, 6, 3, 0xc9b8ff]
+  tram: [30, 2.65, 3.6, 0x6ec0ff], bus: [12, 2.55, 3.2, 0x3ddc97], train: [75, 3.1, 4.2, 0xc9b8ff], ferry: [24, 7, 4, 0xf2efe6]
 };
 
 export interface Vehicle {
@@ -29,6 +29,9 @@ export class LiveTransit {
   list: Vehicle[] = [];
   error: string | null = null;
   fetched = 0;
+  // Ferries outside the square (most of the river traffic runs west of it), shown as markers at its edge.
+  boatsOut: { line: string; dir: string; x: number; z: number; dist: number }[] = [];
+  private ferryT = 0;
   mesh: THREE.InstancedMesh;
   private dummy = new THREE.Object3D();
   private gids = new Map<string, Promise<string | null>>();
@@ -65,6 +68,34 @@ export class LiveTransit {
           if (jump > 400) { v.x = x; v.z = z; }
           v.fx = v.x; v.fz = v.z; v.tx = x; v.tz = z; v.t = 0; v.seen = now;
         }
+      }
+      // Ferries on Göta älv in a wider box, every 30 s: inside the square they are drawn, outside they get an edge marker.
+      if (now - this.ferryT > 25_000) {
+        this.ferryT = now;
+        const fr = await fetch(`${VT}/positions?lowerLeftLat=57.685&lowerLeftLong=11.86&upperRightLat=57.725&upperRightLong=12.0&transportModes=ferry&limit=50`);
+        if (fr.ok) {
+          const boats = await fr.json() as Record<string, any>[];
+          this.boatsOut = [];
+          for (const p of Array.isArray(boats) ? boats : []) {
+            const [e, n] = proj4('EPSG:4326', 'EPSG:3007', [p.longitude, p.latitude]);
+            const x = e - this.sd.origin[0], z = -(n - this.sd.origin[1]);
+            if (Math.abs(x) <= half && Math.abs(z) <= half) {
+              if (!rows.some(r => r.detailsReference === p.detailsReference)) rows.push(p);
+              continue;
+            }
+            const cx = Math.max(-half, Math.min(half, x)), cz = Math.max(-half, Math.min(half, z));
+            this.boatsOut.push({ line: p.line?.name ?? '', dir: p.directionDetails?.shortDirection ?? p.direction ?? '', x: cx, z: cz, dist: Math.hypot(x - cx, z - cz) });
+          }
+        }
+      }
+      for (const p of rows) {
+        if (p.line?.transportMode !== 'ferry' || this.vehicles.has(p.detailsReference) && this.vehicles.get(p.detailsReference)!.seen === now) continue;
+        const [e, n] = proj4('EPSG:4326', 'EPSG:3007', [p.longitude, p.latitude]);
+        const x = e - this.sd.origin[0], z = -(n - this.sd.origin[1]);
+        if (Math.abs(x) > half || Math.abs(z) > half) continue;
+        let v = this.vehicles.get(p.detailsReference);
+        if (!v) { v = { ref: p.detailsReference, mode: 'ferry', line: p.line.name, dir: p.directionDetails?.shortDirection ?? p.direction ?? '', color: p.line.backgroundColor, x, z, fx: x, fz: z, tx: x, tz: z, t: 1, head: 0, seen: now }; this.vehicles.set(v.ref, v); }
+        else { if (Math.hypot(x - v.x, z - v.z) > 2) v.head = Math.atan2(x - v.x, z - v.z); v.fx = v.x; v.fz = v.z; v.tx = x; v.tz = z; v.t = 0; v.seen = now; }
       }
       for (const [k, v] of this.vehicles) if (v.seen !== now) this.vehicles.delete(k);
       this.list.length = 0; this.list.push(...this.vehicles.values());

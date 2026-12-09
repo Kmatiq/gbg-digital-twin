@@ -12,6 +12,7 @@ import { LiveTransit, departureRows, POLL_S, clock, type Departure } from './tra
 import { TOUR, type TourCam } from './tour';
 import { clock as modelTime, sunPosition, hhmmOf } from './clock';
 import { loadOrtho, withOrtho } from './ortho';
+import { WaterLevel, Flood } from './water';
 import { visitors, parkInfo, type ParkData } from './park';
 import { Weather, fmtTime, fmtDay, REGION } from './weather';
 import { buildingInfo, roadInfo, utilInfo, tunnelInfo, stopInfo, SIGN, nf, type BInfo, type Info, type Row } from './info';
@@ -172,6 +173,11 @@ $('railBtn').onclick = () => mq.matches ? setSheet(false) : setRailOpen($('rail'
 /* ---------- Settings ---------- */
 $<HTMLInputElement>('explode').oninput = e => { const v = +(e.target as HTMLInputElement).value; state.explode = v / 100; $('exO').textContent = v + ' %'; };
 $<HTMLInputElement>('vex').oninput = e => { state.vex = +(e.target as HTMLInputElement).value / 10; $('vexO').textContent = state.vex.toLocaleString('sv-SE') + ' ×'; };
+$<HTMLInputElement>('flood').oninput = e => {
+  const v = +(e.target as HTMLInputElement).value / 10; if (!flood) return;
+  flood.set(v); $('floodO').textContent = v ? '+' + v.toLocaleString('sv-SE', { minimumFractionDigits: 1 }) + ' m' : 'av';
+  if (v) showInfo(floodCard(), 'mark', true); else if (current?.eyebrow === 'Tänk om') showInfo(null);
+};
 const clipPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 1e5);
 renderer.clippingPlanes = [clipPlane];
 let half = 750;
@@ -460,10 +466,22 @@ const KIND_DIST: Record<string, number> = { street: 850, addr: 230 };
 let bInfo: BInfo[] = []; let rInfo: [number, string | null, string, string | null, string | null, number, number | string][] = [];
 let bMesh: THREE.Mesh | null = null, rMesh: THREE.Mesh | null = null;
 let weather: Weather | null = null;
+let wl: WaterLevel | null = null, flood: Flood | null = null, riverMesh: THREE.Mesh | null = null;
+const floodCard = () => flood!.info(terrain, bInfo.map(b => b.ground), wl?.level ?? null);
 // Number on top of each traffic measurement bar (vehicles per hour, Trafikverket).
 function refreshFlowLabels() {
   for (let i = LABELS.length - 1; i >= 0; i--) if (LABELS[i].k === 'flow') { LABELS[i].el.remove(); LABELS.splice(i, 1); }
   for (const f of live!.sites) addLabel({ t: `${f.flow.toLocaleString('sv-SE')} fordon/h${f.tunnel ? ' i tunneln' : ''}`, x: f.x, y: f.y + barHeight(f.flow) + 3, z: f.z, g: 'matning', k: 'flow', lv: 1, prio: 2 });
+  LABELS.sort((a, b) => a.prio - b.prio);
+}
+// Ferries outside the square: a marker at the edge of the plate, towards where the boat is.
+function refreshBoatLabels() {
+  for (let i = LABELS.length - 1; i >= 0; i--) if (LABELS[i].k === 'boat') { LABELS[i].el.remove(); LABELS.splice(i, 1); }
+  for (const b of transit!.boatsOut) {
+    if (b.dist > 4000) continue;
+    const d = b.dist < 950 ? `${Math.round(b.dist / 50) * 50} m` : `${(b.dist / 1000).toLocaleString('sv-SE', { maximumFractionDigits: 1 })} km`;
+    addLabel({ t: `⛴ Båt ${b.line}${b.dir ? ' mot ' + b.dir : ''} · ${d} utanför`, x: b.x, y: 4, z: b.z, g: 'kollektiv', k: 'boat', lv: 0, prio: 3 });
+  }
   LABELS.sort((a, b) => a.prio - b.prio);
 }
 function refreshWeatherLabels() {
@@ -570,10 +588,12 @@ function infoFor(hit: THREE.Intersection, layer: LayerKey, peek = false): Info |
     case 'sign': {
       const s = o.userData.items[id]; return { title: SIGN[s[3]] ?? 'Skylt', prov: 'measured', rows: [['Läge', 'OpenStreetMap', 'measured']], note: 'Signaler och vägmärken som är registrerade i OpenStreetMap. Alla vägmärken i området är inte registrerade.' };
     }
+    case 'flood': if (flood && flood.level > 0) return floodCard(); return null;
     case 'water': case 'ground': {
       const lc = terrain.lc[Math.round((p.z + half) / terrain.step) * terrain.n + Math.round((p.x + half) / terrain.step)];
       if (kind === 'water' || lc === 2) {
         let best = '', bd = 140; for (const w of sd.waters) for (const q of w.pts) { const dd = Math.hypot(q[0] - p.x, q[1] - p.z); if (dd < bd) { bd = dd; best = w.n; } }
+        if (wl && best === 'Göta älv') return wl.info();
         return { title: best || 'Vatten', sub: 'Vattenyta', prov: 'derived', rows: [['Yta', 'Beräknad ur höjdmodellen', 'derived']], note: 'Vattenytan är beräknad ur höjdmodellen och kontrollerad mot SGU:s karta. Namnet kommer från OpenStreetMap.' };
       }
       return { title: LC_NAME[lc] ?? 'Mark', prov: 'measured', rows: [['Markhöjd', `+${nf(ground)} m ö.h.`, 'measured'], ['Djup till berg', `cirka ${Math.round(geo.depthAt(p.x, p.z))} meter`, 'measured']],
@@ -872,6 +892,17 @@ async function load() {
   G.vagar.add(rglb.scene, buildStreetFurniture(sd));
 
   G.mark.add(buildMark(terrain), buildTrees(sd));
+  // Göta älv at the measured water level (Hisingsbron), plus the high-water what-if plane.
+  G.mark.traverse(o => { if ((o as THREE.Mesh).isMesh && o.userData.pick === 'water') riverMesh = o as THREE.Mesh; });
+  flood = new Flood(half); G.mark.add(flood.mesh);
+  wl = new WaterLevel(sd.origin);
+  wl.onUpdate = () => {
+    if (wl!.level != null && riverMesh) riverMesh.position.y = Math.max(-0.3, wl!.level) - 0.05;
+    for (let i = LABELS.length - 1; i >= 0; i--) if (LABELS[i].k === 'water') { LABELS[i].el.remove(); LABELS.splice(i, 1); }
+    if (wl!.level != null) { addLabel({ t: `Vattenstånd ${wl!.level >= 0 ? '+' : ''}${wl!.level.toLocaleString('sv-SE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m`, x: wl!.x, y: 3, z: wl!.z, g: 'mark', k: 'water', lv: 0, prio: 3 }); LABELS.sort((a, b) => a.prio - b.prio); }
+    if (current?.title === 'Göta älv vid Hisingsbron') showInfo(wl!.info(), 'mark', true);
+  };
+  wl.refresh(); setInterval(() => { if (!document.hidden) wl!.refresh(); }, 5 * 60 * 1000);
   orthoP.then(tex => {
     if (!tex) return;
     withOrtho(bMesh!.material as THREE.MeshLambertMaterial, tex, half, 1.25);
@@ -915,7 +946,7 @@ async function load() {
   // Västtrafik: vehicle positions (kollektiv layer) and departures at Kungsportsplatsen.
   transit = new LiveTransit(sd, terrain);
   G.kollektiv.add(transit.group);
-  const poll = () => { if (!document.hidden && G.kollektiv.visible) transit!.refresh().then(() => tourRefresh('live')); };
+  const poll = () => { if (!document.hidden && G.kollektiv.visible) transit!.refresh().then(() => { refreshBoatLabels(); tourRefresh('live'); }); };
   poll(); setInterval(poll, POLL_S * 1000);
   const kp = () => { if (!document.hidden) transit!.departures(JUNCTION.name).then(d => { kpDeps = d; if (current?.eyebrow === 'Korsning') showInfo(junction(), null, true); tourRefresh('kp'); }).catch(() => {}); };
   kp(); setInterval(kp, 60 * 1000);
@@ -1126,7 +1157,7 @@ function frame(now: number) {
     const dist = camera.position.distanceTo(v3);
     const cut = clipPlane.distanceToPoint(v3) < 0;
     const focused = state.focus === L.g && L.lv <= 1;
-    let show = state.labels && grp.visible && !dimmed[L.g] && !cut && (L.g !== 'vader' || state.focus === 'vader') && (focused || dist < (KIND_DIST[L.k] ?? LV_DIST[L.lv]) * (phone ? 0.8 : 1));
+    let show = state.labels && grp.visible && !dimmed[L.g] && !cut && (L.g !== 'vader' || state.focus === 'vader') && (L.k !== 'boat' || modelTime.live) && (focused || dist < (KIND_DIST[L.k] ?? LV_DIST[L.lv]) * (phone ? 0.8 : 1));
     if (show) { v3.project(camera); show = v3.z < 1 && Math.abs(v3.x) < 1.05 && Math.abs(v3.y) < 1.05 && !(phone && L.lv === 0 && L.prio >= 2 && !L.side && dist > 1500); }
     const px = (v3.x * 0.5 + 0.5) * w, py = (-v3.y * 0.5 + 0.5) * h;
     if (show) {
