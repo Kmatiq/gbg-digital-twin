@@ -29,7 +29,7 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 let pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
 renderer.setPixelRatio(pixelRatio);
 renderer.setClearColor(0xa9c4dc);
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; // PCF: soft enough, much cheaper than PCFSoft
 // Buildings and trees do not move: the shadow map is only redrawn when layers move or change.
 renderer.shadowMap.autoUpdate = false;
 const scene = new THREE.Scene();
@@ -57,7 +57,8 @@ const hemi = new THREE.HemisphereLight(0xdbeaf6, 0xb0b6b8, 1.6); scene.add(hemi)
 // The sun stands where it really does over Gothenburg at the model time (see applySun).
 const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(-1100, 1250, 950); scene.add(sun);
 // Soft shadows from the buildings and trees give the city depth. One map covers the whole block.
-sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096);
+// Phones get a smaller map: the shadows follow the camera, so 2048 px is still sharp close up.
+sun.castShadow = true; { const s = matchMedia('(max-width: 760px)').matches ? 2048 : 4096; sun.shadow.mapSize.set(s, s); }
 Object.assign(sun.shadow.camera, { left: -1100, right: 1100, top: 1100, bottom: -1100, near: 100, far: 9000 }); scene.add(sun.target);
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
 const grid = new THREE.GridHelper(9000, 90, 0xc3d3df, 0xb3c6d4);
@@ -1115,7 +1116,9 @@ paintDayTrack(); applySun(); renderTime();
 /* ---------- Loop ---------- */
 // If the frame rate stays low, render fewer pixels (down to 1x).
 let qT = 0, qFrames = 0, qLow = 0;
+const FIXED_Q = new URLSearchParams(location.search).has('fullq'); // for tests: keep full quality
 function adaptQuality(now: number) {
+  if (FIXED_Q) return;
   if (!qT) { qT = now; return; }
   qFrames++;
   if (now - qT < 2000) return;
@@ -1123,8 +1126,8 @@ function adaptQuality(now: number) {
   if (document.hidden || fps >= 40) { qLow = 0; return; }
   if (++qLow < 2) return; qLow = 0;
   if (pixelRatio > 1) { pixelRatio = Math.max(1, pixelRatio - 0.25); renderer.setPixelRatio(pixelRatio); resize(); }
-  else if (renderer.shadowMap.enabled) {
-    // Still slow at full-pixel resolution: soft shadows are the most expensive part, so drop them.
+  else if (renderer.shadowMap.enabled && fps < 24) {
+    // Still stuttering at full-pixel resolution: shadows are the most expensive part, so drop them.
     renderer.shadowMap.enabled = false;
     scene.traverse(o => { const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined; if (m) (Array.isArray(m) ? m : [m]).forEach(x => x.needsUpdate = true); });
   }
