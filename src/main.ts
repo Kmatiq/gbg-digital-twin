@@ -820,15 +820,28 @@ canvas.addEventListener('dblclick', e => {
 // each gesture the point is moved onto the first surface along the line of sight, which leaves the view
 // unchanged. For the wheel it goes to the depth of whatever is under the cursor, so zoom slows down as it
 // approaches that.
-const PIVOT_GROUPS: LayerKey[] = ['hus', 'vagar', 'mark', 'jord', 'berg'];
-const pivotRay = new THREE.Raycaster();
+// Only the ground and the simple building blocks count: testing every tree, lamp and kerb took about 0.3 s
+// per gesture and made zooming stutter. The ground is found by stepping along the ray over the height model.
+const pivotRay = new THREE.Raycaster(), invMark = new THREE.Matrix4();
 function surfaceDist(dir: THREE.Vector3): number | null {
-  pivotRay.set(camera.position, dir); pivotRay.far = 20000;
-  const hit = pivotRay.intersectObjects(PIVOT_GROUPS.filter(k => G[k].visible).map(k => G[k]), true).find(h => {
-    const o = h.object as THREE.Line & THREE.Points & THREE.Sprite;
-    return o.visible && !o.isLine && !o.isPoints && !o.isSprite && clipPlane.distanceToPoint(h.point) >= 0;
-  });
-  return hit ? hit.distance : null;
+  let best: number | null = null;
+  if (G.hus.visible && loMeshes.size) {
+    pivotRay.set(camera.position, dir); pivotRay.far = 20000;
+    const hit = pivotRay.intersectObjects([...loMeshes.values()], false).find(h => clipPlane.distanceToPoint(h.point) >= 0);
+    if (hit) best = hit.distance;
+  }
+  if (terrain && G.mark.visible) {
+    invMark.copy(G.mark.matrixWorld).invert();
+    const o = camera.position.clone().applyMatrix4(invMark), e = camera.position.clone().addScaledVector(dir, 1).applyMatrix4(invMark);
+    const v = e.sub(o), lim = half + 50, maxT = best ?? 20000;
+    const above = (t: number) => { const x = o.x + v.x * t, z = o.z + v.z * t; return Math.abs(x) > lim || Math.abs(z) > lim || o.y + v.y * t > terrain.at(x, z); };
+    let t0 = 0;
+    for (let t = 1; t < maxT; t += Math.max(1, t * 0.01)) {
+      if (!above(t)) { let a = t0, b = t; for (let i = 0; i < 12; i++) { const m = (a + b) / 2; if (above(m)) a = m; else b = m; } best = b; break; }
+      t0 = t;
+    }
+  }
+  return best;
 }
 let wheelAt: [number, number] | null = null, lastPivot = 0;
 canvas.addEventListener('wheel', e => { wheelAt = [e.clientX, e.clientY]; }, { capture: true, passive: true });
@@ -1291,4 +1304,4 @@ function frame(now: number) {
 }
 requestAnimationFrame(frame);
 // Test hook: lets automated checks project scene positions to the screen.
-(window as unknown as { __twin: unknown }).__twin = { camera, controls, G, get sd() { return sd; }, get live() { return live; }, get transit() { return transit; }, get msigns() { return msigns; }, get tiles() { return tiles; }, get traffic() { return traffic; }, modelTime };
+(window as unknown as { __twin: unknown }).__twin = { camera, controls, G, get sd() { return sd; }, get live() { return live; }, get transit() { return transit; }, get msigns() { return msigns; }, get tiles() { return tiles; }, repivot, get traffic() { return traffic; }, modelTime };
